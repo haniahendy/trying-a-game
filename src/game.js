@@ -193,7 +193,7 @@
     var dpr = window.devicePixelRatio || 1;
     var scaleY = rect.height / E.H;
     var scaleX = rect.width / E.W;
-    scale = Math.min(scaleX, scaleY);
+    scale = Math.max(0.5, Math.min(scaleX, scaleY));
     var w = E.W * scale, h = E.H * scale;
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
