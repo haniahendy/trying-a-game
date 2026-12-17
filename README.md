@@ -1,4 +1,4 @@
-# Boody's
+# Towerline
 
 A Clash-Royale-style arena game that runs in a browser, on a phone or a laptop, with no install, no account and
 nothing to buy.
