@@ -1,143 +1,153 @@
-/* The opponent: a utility-based policy that reads the board and answers it. */
+/* The opponent: a utility policy that reads the board and places units. */
 (function (root) {
   "use strict";
 
-  var engine = (typeof require === "function" && typeof module !== "undefined")
+  var E = (typeof require === "function" && typeof module !== "undefined")
     ? require("./engine.js")
-    : root.LaneRush;
+    : root.Boodys;
 
-  var C = engine.CARDS, COUNTERS = engine.COUNTERS;
-  var DECIDE_EVERY = 0.6;      // seconds between decisions
-  var DEFEND_RADIUS = 42;      // how far up the board counts as a threat
-  var RESERVE = 2;             // elixir kept back when the threat is small
+  var DECIDE_EVERY = 0.55;
+  var RESERVE = 2;
 
-  function laneOf(unit) { return unit.x < 50 ? 0 : 1; }
+  function laneOf(x) { return x < 50 ? 0 : 1; }
 
-  /* Enemy units that are close enough to matter, grouped by lane. */
   function threats(state, side) {
-    var enemy = engine.enemyOf(side);
+    var enemy = E.enemyOf(side);
     var out = [{ power: 0, units: [], byCard: {} }, { power: 0, units: [], byCard: {} }];
     for (var i = 0; i < state.units.length; i++) {
       var u = state.units[i];
-      if (u.side !== enemy) continue;
-      var homeLine = side === 1 ? 55 : 45;
-      var closing = side === 1 ? u.y > homeLine : u.y < homeLine;
-      if (!closing) continue;
-      var lane = laneOf(u);
-      var distanceHome = Math.abs(u.y - (side === 1 ? engine.BASE_Y[0] : engine.BASE_Y[1]));
-      var weight = Math.max(0.4, 1 - distanceHome / 100);
-      var power = (u.hp / 100 + C[u.card].dmg / 40) * weight;
-      out[lane].power += power;
+      if (u.side !== enemy || u.hp <= 0) continue;
+      var home = side === 1 ? u.y > E.RIVER_BOTTOM : u.y < E.RIVER_TOP;
+      if (!home) continue;
+      var lane = laneOf(u.x);
+      var nearBase = side === 1 ? (u.y - E.RIVER_BOTTOM) / 80 : (E.RIVER_TOP - u.y) / 80;
+      var weight = 0.5 + Math.min(1, nearBase);
+      out[lane].power += (u.hp / 400 + E.CARDS[u.card].dmg / 60) * weight;
       out[lane].units.push(u);
       out[lane].byCard[u.card] = (out[lane].byCard[u.card] || 0) + 1;
     }
     return out;
   }
 
-  function bestCounter(card, byCard) {
+  function counterScore(card, byCard) {
     var score = 0;
-    for (var enemyCard in byCard) {
-      if (!Object.prototype.hasOwnProperty.call(byCard, enemyCard)) continue;
-      var m = COUNTERS[card] && COUNTERS[card][enemyCard];
-      if (m !== undefined) score += m * byCard[enemyCard];
+    for (var enemy in byCard) {
+      if (!Object.prototype.hasOwnProperty.call(byCard, enemy)) continue;
+      var m = E.COUNTERS[card] && E.COUNTERS[card][enemy];
+      if (m !== undefined) score += m * byCard[enemy];
     }
     return score;
   }
 
-  /**
-   * Decide what to deploy, if anything. Returns null when the policy wants to
-   * hold elixir. The reason string is what the game shows the player.
-   */
+  function ownTowerY(side) { return side === 1 ? 128 : 44; }
+  function kingY(side) { return side === 1 ? 150 : 22; }
+
+  /* Where to put a defender so it meets the push before the tower does. */
+  function defendPoint(state, side, lane, enemyUnits) {
+    var bx = E.BRIDGES[lane];
+    var ty = ownTowerY(side);
+    var deepest = ty;
+    for (var i = 0; i < enemyUnits.length; i++) {
+      var u = enemyUnits[i];
+      if (side === 1 ? u.y > deepest : u.y < deepest) deepest = u.y;
+    }
+    var between = side === 1 ? Math.min(ty - 6, deepest + 8) : Math.max(ty + 6, deepest - 8);
+    return { x: E.clamp(bx + (side === 1 ? 0 : 0), 6, 94), y: E.clamp(between, 8, 164) };
+  }
+
+  function attackPoint(state, side, lane) {
+    var bx = E.BRIDGES[lane];
+    var y = side === 1 ? E.RIVER_BOTTOM + 8 : E.RIVER_TOP - 8;
+    return { x: bx, y: y };
+  }
+
   function chooseDeployment(state, side) {
     if (state.over) return null;
-    var elixir = state.elixir[engine.sideIndex(side)];
+    var elixir = state.elixir[E.sideIndex(side)];
     var th = threats(state, side);
-    var cards = Object.keys(C);
+    var cards = Object.keys(E.CARDS);
 
-    var defended = th[0].power >= th[1].power ? 0 : 1;
+    var lane = th[0].power >= th[1].power ? 0 : 1;
     var biggest = Math.max(th[0].power, th[1].power);
 
-    if (biggest > 0) {
+    if (biggest > 0.6) {
       var best = null;
       for (var i = 0; i < cards.length; i++) {
         var id = cards[i];
-        if (C[id].cost > elixir) continue;
-        var score = bestCounter(id, th[defended].byCard) * 10 + C[id].hp / 40 + C[id].dmg / 10;
-        if (!best || score > best.score) best = { card: id, lane: defended, score: score };
+        if (E.CARDS[id].cost > elixir) continue;
+        var score = counterScore(id, th[lane].byCard) * 10 + E.CARDS[id].hp / 300 + E.CARDS[id].dmg / 60;
+        if (!best || score > best.score) best = { card: id, score: score };
       }
-      if (best && (elixir - C[best.card].cost >= RESERVE || biggest > 1.5)) {
+      if (best && (elixir - E.CARDS[best.card].cost >= RESERVE || biggest > 2.5)) {
+        var pt = defendPoint(state, side, lane, th[lane].units);
         return {
-          card: best.card, lane: best.lane, score: best.score,
-          reason: "defending lane " + (best.lane + 1) + ", threat " + biggest.toFixed(1)
+          card: best.card, x: pt.x, y: pt.y, score: best.score,
+          reason: "defending lane " + (lane + 1) + " against " + describe(th[lane].byCard)
         };
-      }
-      if (best && biggest > 6) {
-        return { card: best.card, lane: best.lane, score: best.score,
-                 reason: "emergency defence in lane " + (best.lane + 1) };
       }
       return null;
     }
 
-    /* a unit of mine is already at the enemy base: send support behind it */
-    var supportLane = -1;
-    for (var m = 0; m < state.units.length; m++) {
-      var su = state.units[m];
+    /* support an existing push */
+    var pushLane = -1;
+    for (var k = 0; k < state.units.length; k++) {
+      var su = state.units[k];
       if (su.side !== side) continue;
-      var enemyBaseY = side === 1 ? engine.BASE_Y[1] : engine.BASE_Y[0];
-      if (Math.abs(su.y - enemyBaseY) < 34) { supportLane = laneOf(su); break; }
+      var enemyHalf = side === 1 ? su.y < E.RIVER_TOP : su.y > E.RIVER_BOTTOM;
+      if (enemyHalf) { pushLane = laneOf(su.x); break; }
     }
-    if (supportLane >= 0 && elixir >= 4) {
-      var follow = elixir >= 5 ? "giant" : (elixir >= 3 ? "knight" : "goblins");
-      if (C[follow].cost <= elixir) {
-        return { card: follow, lane: supportLane, score: C[follow].cost,
-                 reason: "supporting the push in lane " + (supportLane + 1) };
+    if (pushLane >= 0 && elixir >= 4) {
+      var follow = elixir >= 5 ? "bulwark" : (elixir >= 3 ? "warden" : "trio");
+      if (E.CARDS[follow].cost <= elixir) {
+        var ap = attackPoint(state, side, pushLane);
+        return { card: follow, x: ap.x, y: ap.y, score: E.CARDS[follow].cost,
+                 reason: "supporting the push in lane " + (pushLane + 1) };
       }
     }
 
-    /* nothing incoming: push when the elixir is worth spending */
-    if (elixir < 6) return null;
+    if (elixir < 7) return null;
     var mine = [0, 0];
-    for (var k = 0; k < state.units.length; k++) {
-      if (state.units[k].side === side) mine[laneOf(state.units[k])]++;
+    for (var m = 0; m < state.units.length; m++) {
+      if (state.units[m].side === side) mine[laneOf(state.units[m].x)]++;
     }
-    var lane = mine[0] <= mine[1] ? 0 : 1;
-    var order = ["giant", "knight", "archer", "goblins"];
+    var targetLane = mine[0] <= mine[1] ? 0 : 1;
+    var order = ["colossus", "bulwark", "ram", "warden", "slinger"];
     for (var j = 0; j < order.length; j++) {
-      if (C[order[j]].cost <= elixir) {
-        return {
-          card: order[j], lane: lane, score: C[order[j]].cost,
-          reason: "pushing lane " + (lane + 1) + " with elixir to spare"
-        };
+      if (E.CARDS[order[j]].cost <= elixir) {
+        var p = attackPoint(state, side, targetLane);
+        return { card: order[j], x: p.x, y: p.y, score: E.CARDS[order[j]].cost,
+                 reason: "pushing lane " + (targetLane + 1) + " with elixir to spare" };
       }
     }
     return null;
   }
 
-  /* A policy object the simulation loop can call every frame. */
+  function describe(byCard) {
+    var parts = [];
+    for (var k in byCard) if (Object.prototype.hasOwnProperty.call(byCard, k)) parts.push(E.CARDS[k].name);
+    return parts.join(" and ") || "units";
+  }
+
   function createPolicy(side, options) {
     var opts = options || {};
     var every = opts.every || DECIDE_EVERY;
     var clock = 0;
-    var policy = {
-      side: side,
-      log: [],
-      last: null,
+    return {
+      side: side, log: [], last: null,
       decide: function (state, who, dt) {
         if (who !== side) return;
         clock += dt;
         if (clock < every) return;
         clock = 0;
         var move = chooseDeployment(state, side);
-        policy.last = move;
-        if (move && engine.deploy(state, side, move.card, move.lane)) {
-          policy.log.push({ t: state.time, card: move.card, lane: move.lane, reason: move.reason });
+        this.last = move;
+        if (move && E.deploy(state, side, move.card, move.x, move.y)) {
+          this.log.push({ t: state.time, card: move.card, x: move.x, y: move.y, reason: move.reason });
         }
       }
     };
-    return policy;
   }
 
-  /* Deterministic pseudo-random policy, used only as a baseline to measure against. */
   function createRandomPolicy(side, seed) {
     var s = seed || 7;
     function rnd() { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }
@@ -149,18 +159,16 @@
         clock += dt;
         if (clock < DECIDE_EVERY) return;
         clock = 0;
-        var cards = Object.keys(C).filter(function (id) { return C[id].cost <= state.elixir[engine.sideIndex(side)]; });
+        var cards = Object.keys(E.CARDS).filter(function (id) { return E.CARDS[id].cost <= state.elixir[E.sideIndex(side)]; });
         if (!cards.length) return;
         var card = cards[Math.floor(rnd() * cards.length)];
-        var lane = rnd() < 0.5 ? 0 : 1;
-        if (engine.deploy(state, side, card, lane)) {
-          this.log.push({ t: state.time, card: card, lane: lane, reason: "random" });
-        }
+        var x = 8 + rnd() * 84;
+        var y = side === 1 ? E.RIVER_BOTTOM + 4 + rnd() * 40 : E.RIVER_TOP - 4 - rnd() * 40;
+        if (E.deploy(state, side, card, x, y)) this.log.push({ t: state.time, card: card, x: x, y: y, reason: "random" });
       }
     };
   }
 
-  /* Spends the cheapest legal card as soon as it can, a second baseline. */
   function createGreedyPolicy(side) {
     var clock = 0;
     return {
@@ -170,12 +178,13 @@
         clock += dt;
         if (clock < DECIDE_EVERY) return;
         clock = 0;
-        var ids = Object.keys(C).sort(function (a, b) { return C[a].cost - C[b].cost; });
+        var ids = Object.keys(E.CARDS).sort(function (a, b) { return E.CARDS[a].cost - E.CARDS[b].cost; });
         for (var i = 0; i < ids.length; i++) {
-          if (C[ids[i]].cost <= state.elixir[engine.sideIndex(side)]) {
-            if (engine.deploy(state, side, ids[i], i % 2)) {
-              this.log.push({ t: state.time, card: ids[i], lane: i % 2, reason: "cheapest available" });
-            }
+          if (E.CARDS[ids[i]].cost <= state.elixir[E.sideIndex(side)]) {
+            var lane = i % 2;
+            var x = E.BRIDGES[lane];
+            var y = side === 1 ? E.RIVER_BOTTOM + 6 : E.RIVER_TOP - 6;
+            if (E.deploy(state, side, ids[i], x, y)) this.log.push({ t: state.time, card: ids[i], x: x, y: y, reason: "cheapest" });
             return;
           }
         }
@@ -184,11 +193,11 @@
   }
 
   var api = {
-    chooseDeployment: chooseDeployment, threats: threats, bestCounter: bestCounter,
+    chooseDeployment: chooseDeployment, threats: threats, counterScore: counterScore,
     createPolicy: createPolicy, createRandomPolicy: createRandomPolicy,
     createGreedyPolicy: createGreedyPolicy, DECIDE_EVERY: DECIDE_EVERY
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-  else root.LaneRushAI = api;
+  else root.BoodysAI = api;
 })(this);

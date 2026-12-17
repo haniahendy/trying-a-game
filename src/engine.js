@@ -1,197 +1,350 @@
-/* Lane battle simulation. Pure logic: no canvas, no timers, no randomness. */
+/* Arena battle rules: towers, bridges, units, elixir, crowns, overtime.
+   Pure logic. No canvas, no timers, no randomness. */
 (function (root) {
   "use strict";
 
-  var W = 100, H = 100;               // arena units
-  var LANES = [28, 72];               // lane centre lines
-  var BASE_HP = 1000;
-  var MATCH_SECONDS = 90;
-  var ELIXIR_MAX = 10;
-  var ELIXIR_PER_SECOND = 1 / 2.0;
-  var DOUBLE_ELIXIR_AFTER = 60;   // elixir flows twice as fast for the last stretch
-  var SPAWN_Y = [86, 14];             // side 1 spawns low, side 2 high
-  var BASE_Y = [94, 6];
-  var BASE_RANGE = 24, BASE_DMG = 28, BASE_CD = 1.2;
+  var W = 100, H = 172;
+  var RIVER_TOP = 80, RIVER_BOTTOM = 92;
+  var BRIDGES = [26, 74];
+  var REGULATION = 180, OVERTIME = 120;
+  var ELIXIR_MAX = 10, ELIXIR_START = 5;
+  var TICK = 1 / 30;
 
-  var CARDS = {
-    knight:  { name: "Knight",  cost: 3, hp: 400, dmg: 60, range: 6,  speed: 10, cd: 1.0, count: 1 },
-    archer:  { name: "Archer",  cost: 3, hp: 140, dmg: 35, range: 24, speed: 10, cd: 0.8, count: 1 },
-    giant:   { name: "Giant",   cost: 5, hp: 800, dmg: 110, range: 6, speed: 6.5, cd: 1.5, count: 1 },
-    goblins: { name: "Goblins", cost: 2, hp: 75,  dmg: 18, range: 5,  speed: 13, cd: 0.65, count: 3 }
+  var TOWER = {
+    princess: { hp: 3052, dmg: 90, range: 26, cd: 0.8 },
+    king: { hp: 4824, dmg: 110, range: 28, cd: 1.0 }
   };
 
-  /* How well `card` answers `enemyCard`. Used by the opponent's policy. */
+  /* Every card is original: name, cost, health, damage, attack speed, range, speed. */
+  var CARDS = {
+    bulwark: { name: "Bulwark", cost: 5, hp: 2600, dmg: 180, cd: 1.5, range: 5, speed: 8, count: 1, kind: "ground" },
+    slinger: { name: "Slinger", cost: 3, hp: 620, dmg: 90, cd: 1.1, range: 24, speed: 9, count: 1, kind: "ranged" },
+    trio: { name: "Trio", cost: 2, hp: 240, dmg: 60, cd: 0.8, range: 5, speed: 14, count: 3, kind: "ground" },
+    ram: { name: "Ram", cost: 4, hp: 1200, dmg: 220, cd: 1.6, range: 5, speed: 12, count: 1, kind: "building" },
+    warden: { name: "Warden", cost: 3, hp: 1500, dmg: 140, cd: 1.2, range: 5, speed: 9, count: 1, kind: "ground" },
+    longbow: { name: "Longbow", cost: 4, hp: 520, dmg: 140, cd: 1.3, range: 32, speed: 8, count: 1, kind: "ranged" },
+    sparks: { name: "Sparks", cost: 2, hp: 90, dmg: 45, cd: 0.7, range: 12, speed: 16, count: 3, kind: "ranged" },
+    colossus: { name: "Colossus", cost: 6, hp: 3800, dmg: 260, cd: 1.8, range: 6, speed: 6, count: 1, kind: "ground" }
+  };
+
+  var DECK = ["bulwark", "slinger", "trio", "ram", "warden", "longbow", "sparks", "colossus"];
+
+  /* How well each card answers each other card, for the opponent's policy. */
   var COUNTERS = {
-    knight:  { goblins: 2, archer: 2, knight: 1, giant: 0 },
-    archer:  { giant: 2, knight: 0, goblins: 1, archer: 1 },
-    giant:   { archer: 2, knight: 1, goblins: 1, giant: 1 },
-    goblins: { knight: 2, giant: 1, archer: 2, goblins: 1 }
+    bulwark: { trio: 2, sparks: 2, slinger: 1, longbow: 1, warden: 1, ram: 1, bulwark: 0, colossus: 0 },
+    slinger: { bulwark: 1, warden: 1, ram: 1, colossus: 1, trio: 1, sparks: 2, slinger: 1, longbow: 0 },
+    trio: { longbow: 2, slinger: 2, sparks: 2, warden: 1, bulwark: 0, ram: 1, trio: 1, colossus: 0 },
+    ram: { bulwark: 0, warden: 1, slinger: 1, longbow: 1, trio: 1, sparks: 1, colossus: 0, ram: 0 },
+    warden: { trio: 2, sparks: 2, slinger: 1, longbow: 1, ram: 1, warden: 1, bulwark: 0, colossus: 0 },
+    longbow: { bulwark: 1, warden: 1, colossus: 1, ram: 1, slinger: 1, longbow: 1, trio: 0, sparks: 0 },
+    sparks: { bulwark: 0, warden: 1, ram: 1, colossus: 0, slinger: 1, longbow: 1, trio: 0, sparks: 1 },
+    colossus: { slinger: 1, longbow: 1, trio: 1, sparks: 1, warden: 1, ram: 1, bulwark: 1, colossus: 0 }
   };
 
   function createMatch(options) {
     var o = options || {};
     return {
       time: 0,
+      phase: "regulation",
       over: false,
       winner: 0,
+      crowns: [0, 0],
       units: [],
-      elixir: [ELIXIR_MAX / 2, ELIXIR_MAX / 2],
-      base: [{ hp: BASE_HP, max: BASE_HP, cd: 0 }, { hp: BASE_HP, max: BASE_HP, cd: 0 }],
+      projectiles: [],
+      elixir: [ELIXIR_START, ELIXIR_START],
+      towers: makeTowers(),
       nextId: 1,
-      seconds: o.seconds || MATCH_SECONDS
+      regulation: o.regulation || REGULATION,
+      overtime: o.overtime || OVERTIME
+    };
+  }
+
+  function makeTowers() {
+    var t = [];
+    /* side 1 sits at the bottom, side 2 at the top */
+    t.push(tower(1, "princess", BRIDGES[0], 128));
+    t.push(tower(1, "princess", BRIDGES[1], 128));
+    t.push(tower(1, "king", 50, 150));
+    t.push(tower(2, "princess", BRIDGES[0], 44));
+    t.push(tower(2, "princess", BRIDGES[1], 44));
+    t.push(tower(2, "king", 50, 22));
+    return t;
+  }
+
+  function tower(side, kind, x, y) {
+    var base = TOWER[kind];
+    return {
+      id: kind + "-" + side + "-" + x,
+      side: side, kind: kind, x: x, y: y,
+      hp: base.hp, max: base.hp, cd: 0,
+      range: base.range, dmg: base.dmg, attackCd: base.cd,
+      alive: true, active: kind === "princess"
     };
   }
 
   function sideIndex(side) { return side === 1 ? 0 : 1; }
   function enemyOf(side) { return side === 1 ? 2 : 1; }
+  function inRiver(y) { return y > RIVER_TOP && y < RIVER_BOTTOM; }
 
-  function canDeploy(state, side, cardId) {
-    var card = CARDS[cardId];
-    return !!card && !state.over && state.elixir[sideIndex(side)] >= card.cost;
+  function towerById(state, id) {
+    for (var i = 0; i < state.towers.length; i++) if (state.towers[i].id === id) return state.towers[i];
+    return null;
   }
 
-  function deploy(state, side, cardId, lane) {
-    if (!canDeploy(state, side, cardId)) return false;
+  function aliveTowers(state, side) {
+    return state.towers.filter(function (t) { return t.side === side && t.alive; });
+  }
+
+  /* Deploy zones: your half, plus the enemy half of a lane once its princess tower there is down. */
+  function canDeployAt(state, side, x, y) {
+    if (x < 4 || x > W - 4 || y < 4 || y > H - 4) return false;
+    if (inRiver(y)) return false;
+    var ownHalf = side === 1 ? y > RIVER_BOTTOM : y < RIVER_TOP;
+    if (ownHalf) return true;
+    var lane = x < 50 ? 0 : 1;
+    var enemyPrincess = state.towers.filter(function (t) {
+      return t.side === enemyOf(side) && t.kind === "princess" && Math.round(t.x) === BRIDGES[lane];
+    })[0];
+    if (!enemyPrincess || enemyPrincess.alive) return false;
+    /* the opened lane allows the strip behind that princess tower */
+    return side === 1 ? (y > 30 && y < RIVER_TOP) : (y > RIVER_BOTTOM && y < H - 30);
+  }
+
+  function deploy(state, side, cardId, x, y) {
     var card = CARDS[cardId];
+    if (!card || state.over) return false;
+    if (state.elixir[sideIndex(side)] < card.cost) return false;
+    if (!canDeployAt(state, side, x, y)) return false;
     state.elixir[sideIndex(side)] -= card.cost;
-    var laneX = LANES[lane] === undefined ? LANES[0] : LANES[lane];
     for (var i = 0; i < card.count; i++) {
-      var spread = card.count > 1 ? (i - (card.count - 1) / 2) * 5 : 0;
+      var spread = card.count > 1 ? (i - (card.count - 1) / 2) * 4 : 0;
       state.units.push({
         id: state.nextId++,
-        side: side,
-        card: cardId,
-        x: laneX + spread,
-        y: SPAWN_Y[sideIndex(side)],
-        hp: card.hp,
-        maxHp: card.hp,
-        cd: 0
+        side: side, card: cardId,
+        x: clamp(x + spread, 3, W - 3), y: y,
+        hp: card.hp, maxHp: card.hp, cd: 0,
+        facing: side === 1 ? -1 : 1,
+        spawnT: state.time, hitT: -9, attackT: -9, dying: 0
       });
     }
     return true;
   }
 
-  function distance(a, b) {
-    var dx = a.x - b.x, dy = a.y - b.y;
-    return Math.sqrt(dx * dx + dy * dy);
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  /* The point a unit should walk at next: straight at the target unless the river is in the way. */
+  function waypoint(u, tx, ty) {
+    var crossing = (u.y < RIVER_TOP && ty > RIVER_BOTTOM) || (u.y > RIVER_BOTTOM && ty < RIVER_TOP);
+    if (!crossing) return { x: tx, y: ty };
+    var bridgeX = Math.abs(u.x - BRIDGES[0]) < Math.abs(u.x - BRIDGES[1]) ? BRIDGES[0] : BRIDGES[1];
+    var mouth = u.y < RIVER_TOP ? RIVER_TOP - 1 : RIVER_BOTTOM + 1;
+    var farMouth = u.y < RIVER_TOP ? RIVER_BOTTOM + 1 : RIVER_TOP - 1;
+    if (Math.abs(u.x - bridgeX) > 2 && (u.y < RIVER_TOP || u.y > RIVER_BOTTOM)) {
+      return { x: bridgeX, y: mouth };
+    }
+    if (inRiver(u.y) || Math.abs(u.x - bridgeX) <= 2) {
+      return { x: bridgeX, y: farMouth };
+    }
+    return { x: bridgeX, y: mouth };
+  }
+
+  function nearestTower(state, side, u) {
+    var enemy = enemyOf(side);
+    var list = aliveTowers(state, enemy);
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (t.kind === "king" && kingLocked(state, enemy)) continue;
+      var d = distance(u, t);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
+  }
+
+  /* The king cannot be targeted while both princess towers stand. */
+  function kingLocked(state, side) {
+    return aliveTowers(state, side).filter(function (t) { return t.kind === "princess"; }).length === 2;
+  }
+
+  function nearestUnit(state, side, u, radius) {
+    var enemy = enemyOf(side);
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < state.units.length; i++) {
+      var v = state.units[i];
+      if (v.side !== enemy || v.hp <= 0) continue;
+      var d = distance(u, v);
+      if (d < bestD && d <= radius) { bestD = d; best = v; }
+    }
+    return best;
+  }
+
+  function damageTower(state, t, dmg) {
+    if (!t.alive) return;
+    t.hp -= dmg;
+    if (t.hp <= 0) {
+      t.hp = 0;
+      t.alive = false;
+      /* the king wakes when a princess falls */
+      var king = state.towers.filter(function (k) { return k.side === t.side && k.kind === "king"; })[0];
+      if (king) king.active = true;
+      awardCrown(state, enemyOf(t.side));
+    } else if (t.kind === "king") {
+      t.active = true;
+    }
+  }
+
+  function awardCrown(state, side) {
+    var idx = sideIndex(side);
+    state.crowns[idx] = Math.min(3, state.crowns[idx] + 1);
+    if (state.crowns[idx] >= 3) {
+      state.over = true;
+      state.winner = side;
+    }
   }
 
   function step(state, dt) {
     if (state.over) return state;
     state.time += dt;
 
-    var rate = ELIXIR_PER_SECOND * (state.time > DOUBLE_ELIXIR_AFTER ? 2 : 1);
+    var elapsed = state.time;
+    var rate;
+    if (elapsed < 120) rate = 1 / 2.8;
+    else if (elapsed < 180) rate = 1 / 1.4;
+    else if (elapsed < 240) rate = 1 / 1.4;
+    else rate = 1 / 0.93;
     for (var s = 0; s < 2; s++) {
       state.elixir[s] = Math.min(ELIXIR_MAX, state.elixir[s] + rate * dt);
     }
 
-    /* Every hit this frame is collected first and applied together, so the
-       order units appear in the list cannot decide who strikes first. */
     var hits = [];
 
-    for (var b = 0; b < 2; b++) {
-      var tower = state.base[b];
-      tower.cd = Math.max(0, tower.cd - dt);
-      if (tower.hp <= 0) continue;
-      var bestUnit = null, bestD = 1e9;
-      for (var q = 0; q < state.units.length; q++) {
-        var en = state.units[q];
-        if (en.hp <= 0 || en.side === (b === 0 ? 1 : 2)) continue;
-        var dd = Math.hypot(en.x - W / 2, en.y - BASE_Y[b]);
-        if (dd < bestD) { bestD = dd; bestUnit = en; }
+    /* towers fire */
+    for (var i = 0; i < state.towers.length; i++) {
+      var t = state.towers[i];
+      if (!t.alive) continue;
+      t.cd = Math.max(0, t.cd - dt);
+      if (!t.active) continue;
+      var target = null, bestD = 1e9;
+      for (var j = 0; j < state.units.length; j++) {
+        var u = state.units[j];
+        if (u.side === t.side || u.hp <= 0) continue;
+        var d = distance(t, u);
+        if (d < bestD && d <= t.range) { bestD = d; target = u; }
       }
-      if (bestUnit && bestD <= BASE_RANGE && tower.cd === 0) {
-        hits.push({ unit: bestUnit, dmg: BASE_DMG });
-        tower.cd = BASE_CD;
+      if (target && t.cd === 0) {
+        t.cd = t.attackCd;
+        hits.push({ unit: target, dmg: t.dmg, from: t });
+        state.projectiles.push({ x: t.x, y: t.y, tx: target.x, ty: target.y, t: 0, dur: 0.18, side: t.side });
       }
     }
 
-    var units = state.units;
-    for (var i = 0; i < units.length; i++) {
-      var u = units[i];
-      if (u.hp <= 0) continue;
-      var card = CARDS[u.card];
-      u.cd = Math.max(0, u.cd - dt);
+    /* units act */
+    for (var k = 0; k < state.units.length; k++) {
+      var unit = state.units[k];
+      if (unit.hp <= 0) continue;
+      var card = CARDS[unit.card];
+      unit.cd = Math.max(0, unit.cd - dt);
 
-      var target = null, best = 1e9;
-      for (var j = 0; j < units.length; j++) {
-        var v = units[j];
-        if (v.hp <= 0 || v.side === u.side) continue;
-        var d = distance(u, v);
-        if (d < best && d <= card.range + 12) { best = d; target = v; }
-      }
-
-      if (target && best <= card.range) {
-        if (u.cd === 0) { hits.push({ unit: target, dmg: card.dmg }); u.cd = card.cd; }
+      var targetUnit = card.kind === "building" ? null : nearestUnit(state, unit.side, unit, card.range + 10);
+      var targetTower = null;
+      if (targetUnit && distance(unit, targetUnit) <= card.range) {
+        if (unit.cd === 0) { hits.push({ unit: targetUnit, dmg: card.dmg }); unit.cd = card.cd; unit.attackT = state.time; }
         continue;
       }
-      if (target) {
-        var dx = target.x - u.x, dy = target.y - u.y, len = Math.max(0.001, Math.hypot(dx, dy));
-        u.x += (dx / len) * card.speed * dt;
-        u.y += (dy / len) * card.speed * dt;
+      if (targetUnit) {
+        var wp = waypoint(unit, targetUnit.x, targetUnit.y);
+        moveToward(unit, wp, card.speed, dt);
         continue;
       }
 
-      var enemySide = enemyOf(u.side);
-      var baseY = BASE_Y[sideIndex(enemySide)];
-      var dir = baseY > u.y ? 1 : -1;
-      if (Math.abs(baseY - u.y) <= card.range) {
-        if (u.cd === 0) { hits.push({ base: sideIndex(enemySide), dmg: card.dmg }); u.cd = card.cd; }
-      } else {
-        u.y += dir * card.speed * dt;
-        var laneX = LANES[u.x < 50 ? 0 : 1];
-        u.x += Math.max(-1, Math.min(1, laneX - u.x)) * card.speed * dt * 0.4;
+      targetTower = nearestTower(state, unit.side, unit);
+      if (!targetTower) continue;
+      var near = distance(unit, targetTower);
+      if (near <= card.range) {
+        if (unit.cd === 0) {
+          hits.push({ tower: targetTower, dmg: card.dmg });
+          unit.cd = card.cd;
+          unit.attackT = state.time;
+        }
+        continue;
       }
+      var wp2 = waypoint(unit, targetTower.x, targetTower.y);
+      moveToward(unit, wp2, card.speed, dt);
     }
 
     for (var h = 0; h < hits.length; h++) {
       var hit = hits[h];
-      if (hit.unit) hit.unit.hp -= hit.dmg;
-      else state.base[hit.base].hp -= hit.dmg;
+      if (hit.unit) { hit.unit.hp -= hit.dmg; hit.unit.hitT = state.time; }
+      else if (hit.tower) damageTower(state, hit.tower, hit.dmg);
     }
 
-    state.units = units.filter(function (u) { return u.hp > 0; });
+    state.units = state.units.filter(function (u) { return u.hp > 0; });
 
-    for (var k = 0; k < 2; k++) {
-      if (state.base[k].hp <= 0) {
-        state.base[k].hp = 0;
+    for (var p = state.projectiles.length - 1; p >= 0; p--) {
+      var pr = state.projectiles[p];
+      pr.t += dt;
+      if (pr.t >= pr.dur) state.projectiles.splice(p, 1);
+    }
+
+    /* clock */
+    if (!state.over) {
+      if (state.phase === "regulation" && state.time >= state.regulation) {
+        if (state.crowns[0] !== state.crowns[1]) {
+          state.over = true;
+          state.winner = state.crowns[0] > state.crowns[1] ? 1 : 2;
+        } else {
+          state.phase = "overtime";
+          state.overtimeStart = state.time;
+          /* overtime is sudden death: the next tower decides it */
+        }
+      } else if (state.phase === "overtime" && state.time >= state.regulation + state.overtime) {
         state.over = true;
-        state.winner = k === 0 ? 2 : 1;
+        state.winner = 0;
       }
-    }
-    if (!state.over && state.time >= state.seconds) {
-      state.over = true;
-      var a = state.base[0].hp, c = state.base[1].hp;
-      state.winner = a === c ? 0 : (a > c ? 1 : 2);
     }
     return state;
   }
 
-  /* Advance in fixed steps so every run of the same decisions is identical. */
-  function run(state, seconds, policies, stepSize) {
-    var dt = stepSize || 1 / 30;
+  function moveToward(u, target, speed, dt) {
+    var dx = target.x - u.x, dy = target.y - u.y;
+    var len = Math.hypot(dx, dy) || 1;
+    u.x += (dx / len) * speed * dt;
+    u.y += (dy / len) * speed * dt;
+    u.facing = dy < 0 ? -1 : 1;
+  }
+
+  function clock(state) {
+    if (state.phase === "regulation") return Math.max(0, state.regulation - state.time);
+    return Math.max(0, state.regulation + state.overtime - state.time);
+  }
+
+  function run(state, seconds, policies, dt) {
+    var stepSize = dt || TICK;
     var left = seconds;
     while (left > 0 && !state.over) {
       if (policies) {
         for (var i = 0; i < policies.length; i++) {
-          var p = policies[i];
-          if (p && p.decide) p.decide(state, i + 1, dt);
+          if (policies[i] && policies[i].decide) policies[i].decide(state, i + 1, stepSize);
         }
       }
-      step(state, dt);
-      left -= dt;
+      step(state, stepSize);
+      left -= stepSize;
     }
     return state;
   }
 
   var api = {
-    W: W, H: H, LANES: LANES, BASE_HP: BASE_HP, BASE_RANGE: BASE_RANGE, BASE_DMG: BASE_DMG, BASE_CD: BASE_CD, MATCH_SECONDS: MATCH_SECONDS,
-    ELIXIR_MAX: ELIXIR_MAX, ELIXIR_PER_SECOND: ELIXIR_PER_SECOND, DOUBLE_ELIXIR_AFTER: DOUBLE_ELIXIR_AFTER,
-    CARDS: CARDS, COUNTERS: COUNTERS, SPAWN_Y: SPAWN_Y, BASE_Y: BASE_Y,
-    createMatch: createMatch, deploy: deploy, canDeploy: canDeploy, step: step, run: run,
-    enemyOf: enemyOf, sideIndex: sideIndex, distance: distance
+    W: W, H: H, RIVER_TOP: RIVER_TOP, RIVER_BOTTOM: RIVER_BOTTOM, BRIDGES: BRIDGES,
+    REGULATION: REGULATION, OVERTIME: OVERTIME, ELIXIR_MAX: ELIXIR_MAX, ELIXIR_START: ELIXIR_START,
+    TOWER: TOWER, CARDS: CARDS, DECK: DECK, COUNTERS: COUNTERS, TICK: TICK,
+    createMatch: createMatch, deploy: deploy, canDeployAt: canDeployAt, step: step, run: run,
+    clock: clock, enemyOf: enemyOf, sideIndex: sideIndex, aliveTowers: aliveTowers,
+    kingLocked: kingLocked, nearestTower: nearestTower, distance: distance, waypoint: waypoint,
+    clamp: clamp, inRiver: inRiver
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-  else root.LaneRush = api;
+  else root.Boodys = api;
 })(this);

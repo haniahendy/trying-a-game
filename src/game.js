@@ -1,243 +1,499 @@
-/* Rendering, input and the match loop. All rules live in engine.js. */
+/* Rendering, hand, drag and drop, profile and the match loop. */
 (function () {
   "use strict";
 
-  var E = window.LaneRush, AI = window.LaneRushAI;
+  var E = window.Boodys, AI = window.BoodysAI;
   var canvas = document.getElementById("arena");
   var ctx = canvas.getContext("2d");
-  var elixirEl = document.getElementById("elixir");
-  var timerEl = document.getElementById("timer");
-  var hpYou = document.getElementById("hp-you");
-  var hpAi = document.getElementById("hp-ai");
-  var logEl = document.getElementById("ai-log");
-  var cardsEl = document.getElementById("cards");
+  var stage = document.getElementById("stage");
+  var handEl = document.getElementById("hand");
   var overlay = document.getElementById("overlay");
-  var overlayText = document.getElementById("overlay-text");
-  var again = document.getElementById("again");
+  var sheet = document.getElementById("sheet");
+  var clockEl = document.getElementById("clock");
+  var phaseEl = document.getElementById("phase");
+  var elixirEl = document.getElementById("elixir");
+  var elixirNum = document.getElementById("elixir-num");
 
-  var CARD_ORDER = ["knight", "archer", "giant", "goblins"];
-  var selected = null;
+  var STORE_KEY = "boodys-profile-v1";
+  var profile = loadProfile();
   var state = null;
   var ai = null;
-  var last = 0;
-  var acc = 0;
+  var hand = [];
+  var nextCard = null;
+  var deckQueue = [];
+  var selected = -1;
+  var drag = null;
+  var last = 0, acc = 0;
+  var scale = 1, offX = 0, offY = 0;
+  var floaters = [];
+  var muted = false;
 
-  function newMatch() {
-    state = E.createMatch();
-    ai = AI.createPolicy(2);
-    selected = null;
-    overlay.classList.remove("show");
-    logEl.textContent = "The engine watches the board and answers what it sees.";
-    paintCards();
-  }
-
-  /* ---------- layout ---------- */
-  function resize() {
-    var rect = canvas.getBoundingClientRect();
-    var dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  function box() {
-    var r = canvas.getBoundingClientRect();
-    return { w: r.width, h: r.height };
-  }
-  function px(x, b) { return (x / E.W) * b.w; }
-  function py(y, b) { return (y / E.H) * b.h; }
-
-  /* ---------- drawing ---------- */
-  function roundRect(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  var UNIT_STYLE = {
-    knight:  { color: "#7fb8e6", label: "K" },
-    archer:  { color: "#c9a0e8", label: "A" },
-    giant:   { color: "#e8b27f", label: "G" },
-    goblins: { color: "#8fd694", label: "g" }
+  var ART = {
+    bulwark:  { color: "#6f9bd1", shape: "square", label: "B" },
+    slinger:  { color: "#c9a0e8", shape: "triangle", label: "S" },
+    trio:     { color: "#8fd694", shape: "dot", label: "T" },
+    ram:      { color: "#e8b27f", shape: "diamond", label: "R" },
+    warden:   { color: "#7fb8e6", shape: "shield", label: "W" },
+    longbow:  { color: "#e88fa8", shape: "triangle", label: "L" },
+    sparks:   { color: "#f0d97a", shape: "dot", label: "s" },
+    colossus: { color: "#b58fd6", shape: "square", label: "C" }
   };
 
-  function drawBase(b, side, b2) {
-    var y = py(E.BASE_Y[side - 1], b2);
-    var w = px(46, b2), h = py(6, b2);
-    var x = px(50, b2) - w / 2;
-    var st = state.base[side - 1];
-    var frac = Math.max(0, st.hp / st.max);
-    ctx.fillStyle = "#1b2836";
-    roundRect(x, y - h / 2, w, h, 6);
-    ctx.fill();
-    ctx.fillStyle = side === 1 ? "#2e9e86" : "#c9762a";
-    roundRect(x + 2, y - h / 2 + 2, (w - 4) * frac, h - 4, 4);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.18)";
-    ctx.lineWidth = 1;
-    roundRect(x, y - h / 2, w, h, 6);
-    ctx.stroke();
+  /* ---------- profile ---------- */
+  function loadProfile() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+  function saveProfile() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(profile)); } catch (e) {}
+  }
+  function paintProfile() {
+    document.getElementById("gems").textContent = profile ? profile.gems : 0;
+    document.getElementById("wins").textContent = profile ? profile.wins : 0;
   }
 
-  function draw() {
-    var b = box();
-    ctx.clearRect(0, 0, b.w, b.h);
+  if (!profile) { profile = { gems: 500, wins: 0, losses: 0 }; saveProfile(); }
 
-    var g = ctx.createLinearGradient(0, 0, 0, b.h);
-    g.addColorStop(0, "#101c26");
-    g.addColorStop(0.5, "#132230");
-    g.addColorStop(1, "#101c26");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, b.w, b.h);
+  /* ---------- sound ---------- */
+  var audio = null;
+  function beep(freq, dur, type, gain) {
+    if (muted) return;
+    try {
+      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || "triangle";
+      o.frequency.value = freq;
+      g.gain.value = gain || 0.05;
+      o.connect(g); g.connect(audio.destination);
+      var t = audio.currentTime;
+      g.gain.setValueAtTime(g.gain.value, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.start(t); o.stop(t + dur);
+    } catch (e) {}
+  }
+  document.getElementById("mute").addEventListener("click", function () {
+    muted = !muted;
+    this.innerHTML = muted ? "&#128263;" : "&#128266;";
+  });
 
-    /* lanes */
-    E.LANES.forEach(function (lane) {
-      ctx.strokeStyle = "rgba(255,255,255,0.05)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px(lane, b), 0);
-      ctx.lineTo(px(lane, b), b.h);
-      ctx.stroke();
+  /* ---------- hand ---------- */
+  function shuffled(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function dealHand() {
+    deckQueue = shuffled(E.DECK);
+    hand = deckQueue.splice(0, 4);
+    nextCard = deckQueue.shift();
+  }
+
+  function playCard(index) {
+    var id = hand[index];
+    if (!id) return;
+    if (state.elixir[0] < E.CARDS[id].cost) return;
+    hand[index] = nextCard;
+    nextCard = deckQueue.length ? deckQueue.shift() : shuffled(E.DECK)[0];
+    paintHand();
+  }
+
+  function paintHand() {
+    handEl.innerHTML = "";
+    hand.forEach(function (id, i) {
+      var card = E.CARDS[id];
+      var el = document.createElement("button");
+      el.className = "card" + (state && state.elixir[0] < card.cost ? " off" : "");
+      el.dataset.index = i;
+      el.innerHTML = "<span class='cname'>" + card.name + "</span><span class='ccost'>" + card.cost + "</span>" +
+        "<span class='art'>" + artSvg(id) + "</span>";
+      el.addEventListener("pointerdown", function (ev) { beginDrag(ev, i); });
+      el.addEventListener("click", function () { if (!drag) selectCard(i); });
+      handEl.appendChild(el);
     });
-    /* halfway line */
-    ctx.strokeStyle = "rgba(255,255,255,0.07)";
-    ctx.setLineDash([6, 8]);
-    ctx.beginPath();
-    ctx.moveTo(0, b.h / 2);
-    ctx.lineTo(b.w, b.h / 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    var nx = document.createElement("button");
+    nx.className = "card next";
+    nx.innerHTML = "<span class='cname'>Next</span><span class='art'>" + artSvg(nextCard) + "</span>";
+    handEl.appendChild(nx);
+  }
 
-    if (selected !== null && !state.over) {
-      ctx.fillStyle = "rgba(62,201,176,0.07)";
-      ctx.fillRect(0, b.h / 2, b.w, b.h / 2);
+  function artSvg(id) {
+    var a = ART[id] || { color: "#9db0bf", shape: "dot" };
+    if (a.shape === "square") return "<svg viewBox='0 0 24 24'><rect x='4' y='4' width='16' height='16' rx='4' fill='" + a.color + "'/></svg>";
+    if (a.shape === "triangle") return "<svg viewBox='0 0 24 24'><path d='M12 4l8 16H4z' fill='" + a.color + "'/></svg>";
+    if (a.shape === "diamond") return "<svg viewBox='0 0 24 24'><path d='M12 3l8 9-8 9-8-9z' fill='" + a.color + "'/></svg>";
+    if (a.shape === "shield") return "<svg viewBox='0 0 24 24'><path d='M12 3l8 3v7c0 5-4 8-8 8s-8-3-8-8V6z' fill='" + a.color + "'/></svg>";
+    return "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='7' fill='" + a.color + "'/></svg>";
+  }
+
+  function selectCard(i) {
+    selected = selected === i ? -1 : i;
+    Array.prototype.forEach.call(handEl.children, function (el, idx) {
+      el.style.outline = idx === selected ? "2px solid #3ec9b0" : "none";
+    });
+  }
+
+  function beginDrag(ev, i) {
+    ev.preventDefault();
+    selected = i;
+    drag = { index: i, x: ev.clientX, y: ev.clientY };
+    paintHand();
+    Array.prototype.forEach.call(handEl.children, function (el, idx) {
+      el.style.outline = idx === i ? "2px solid #3ec9b0" : "none";
+    });
+  }
+
+  window.addEventListener("pointermove", function (ev) {
+    if (!drag) return;
+    drag.x = ev.clientX; drag.y = ev.clientY;
+  });
+
+  window.addEventListener("pointerup", function (ev) {
+    if (!drag) return;
+    var index = drag.index;
+    var pt = screenToWorld(ev.clientX, ev.clientY);
+    drag = null;
+    if (pt && hand[index] && E.canDeployAt(state, 1, pt.x, pt.y) && state.elixir[0] >= E.CARDS[hand[index]].cost) {
+      deployHuman(index, pt.x, pt.y);
+    } else {
+      selected = -1;
+      paintHand();
+    }
+  });
+
+  canvas.addEventListener("pointerdown", function (ev) {
+    if (selected < 0) return;
+    var pt = screenToWorld(ev.clientX, ev.clientY);
+    if (pt) deployHuman(selected, pt.x, pt.y);
+  });
+
+  function deployHuman(index, x, y) {
+    var id = hand[index];
+    if (!id) return;
+    if (state.elixir[0] < E.CARDS[id].cost) return;
+    if (!E.canDeployAt(state, 1, x, y)) return;
+    if (E.deploy(state, 1, id, x, y)) {
+      beep(320, 0.09, "square", 0.04);
+      hand[index] = nextCard;
+      nextCard = deckQueue.length ? deckQueue.shift() : shuffled(E.DECK)[0];
+      selected = -1;
+      paintHand();
+    }
+  }
+
+  /* ---------- coordinates ---------- */
+  function layout() {
+    var rect = stage.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    var scaleY = rect.height / E.H;
+    var scaleX = rect.width / E.W;
+    scale = Math.min(scaleX, scaleY);
+    var w = E.W * scale, h = E.H * scale;
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+    offX = 0; offY = 0;
+  }
+
+  function screenToWorld(clientX, clientY) {
+    var rect = canvas.getBoundingClientRect();
+    var x = (clientX - rect.left) / rect.width * E.W;
+    var y = (clientY - rect.top) / rect.height * E.H;
+    if (x < 0 || x > E.W || y < 0 || y > E.H) return null;
+    return { x: x, y: y };
+  }
+
+  /* ---------- drawing ---------- */
+  function drawArena() {
+    var g = ctx.createLinearGradient(0, 0, 0, E.H);
+    g.addColorStop(0, "#16352f");
+    g.addColorStop(0.5, "#1a4038");
+    g.addColorStop(1, "#16352f");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, E.W, E.H);
+
+    /* lane texture */
+    ctx.fillStyle = "rgba(255,255,255,0.03)";
+    ctx.fillRect(6, 0, 2, E.H);
+    ctx.fillRect(92, 0, 2, E.H);
+
+    /* river */
+    var rg = ctx.createLinearGradient(0, E.RIVER_TOP, 0, E.RIVER_BOTTOM);
+    rg.addColorStop(0, "#1f5f8a");
+    rg.addColorStop(0.5, "#2b7fb0");
+    rg.addColorStop(1, "#1f5f8a");
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, E.RIVER_TOP, E.W, E.RIVER_BOTTOM - E.RIVER_TOP);
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    for (var i = 0; i < 7; i++) {
+      ctx.fillRect(8 + i * 13, E.RIVER_TOP + 4 + (i % 2) * 3, 8, 1);
     }
 
-    drawBase(1, 1, b);
-    drawBase(2, 2, b);
-
-    for (var i = 0; i < state.units.length; i++) {
-      var u = state.units[i];
-      var st = UNIT_STYLE[u.card];
-      var x = px(u.x, b), y = py(u.y, b);
-      var r = Math.max(7, px(u.card === "giant" ? 5.2 : 3.4, b));
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = u.side === 1 ? st.color : "#e0a26a";
-      ctx.globalAlpha = u.side === 1 ? 0.95 : 0.95;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "rgba(12,20,28,0.85)";
-      ctx.font = "600 " + Math.round(r * 1.05) + "px -apple-system,Segoe UI,Roboto,sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(st.label, x, y + 0.5);
-      /* health ring */
-      var frac = Math.max(0, u.hp / u.maxHp);
-      if (frac < 1) {
+    /* bridges */
+    E.BRIDGES.forEach(function (bx) {
+      ctx.fillStyle = "#8a6a44";
+      ctx.fillRect(bx - 7, E.RIVER_TOP - 2, 14, E.RIVER_BOTTOM - E.RIVER_TOP + 4);
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fillRect(bx - 7, E.RIVER_TOP - 2, 14, 1.5);
+      ctx.fillRect(bx - 7, E.RIVER_BOTTOM + 0.5, 14, 1.5);
+      ctx.strokeStyle = "rgba(0,0,0,0.25)";
+      ctx.lineWidth = 0.6;
+      for (var k = 1; k < 5; k++) {
         ctx.beginPath();
-        ctx.arc(x, y, r + 2.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-        ctx.strokeStyle = "rgba(255,255,255,0.5)";
-        ctx.lineWidth = 1.5;
+        ctx.moveTo(bx - 7, E.RIVER_TOP - 2 + k * 3);
+        ctx.lineTo(bx + 7, E.RIVER_TOP - 2 + k * 3);
         ctx.stroke();
       }
+    });
+  }
+
+  function drawTower(t, now) {
+    var base = t.side === 1 ? "#2e9e86" : "#c9762a";
+    var dark = t.side === 1 ? "#1b5f52" : "#8a4f1c";
+    var w = t.kind === "king" ? 20 : 14, h = t.kind === "king" ? 18 : 14;
+    var x = t.x - w / 2, y = t.y - h / 2;
+    var shake = t.hp < t.max ? Math.sin(now / 90) * 0.4 : 0;
+
+    if (!t.alive) {
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(x, y + h * 0.55, w, h * 0.45);
+      return;
+    }
+    ctx.save();
+    ctx.translate(shake, 0);
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = base;
+    ctx.fillRect(x, y, w, h * 0.72);
+    /* battlements */
+    ctx.fillStyle = dark;
+    for (var i = 0; i < 3; i++) ctx.fillRect(x + i * (w / 3), y - 2, w / 5, 3);
+    /* flag */
+    ctx.strokeStyle = "#d9e4ec";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(t.x, y - 2);
+    ctx.lineTo(t.x, y - 9);
+    ctx.stroke();
+    ctx.fillStyle = t.side === 1 ? "#3ec9b0" : "#f0a04b";
+    ctx.beginPath();
+    ctx.moveTo(t.x, y - 9);
+    ctx.lineTo(t.x + 5, y - 7.2);
+    ctx.lineTo(t.x, y - 5.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    /* health */
+    var frac = Math.max(0, t.hp / t.max);
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(x, y + h + 2, w, 2);
+    ctx.fillStyle = t.side === 1 ? "#3ec9b0" : "#f0a04b";
+    ctx.fillRect(x, y + h + 2, w * frac, 2);
+  }
+
+  function drawUnit(u, now) {
+    var a = ART[u.card] || { color: "#9db0bf", shape: "dot" };
+    var r = u.card === "colossus" ? 5.4 : u.card === "bulwark" ? 4.6 : 3.4;
+    var bob = Math.sin((now / 220) + u.id) * 0.5;
+    var lunge = (now - (u.attackT || -9) * 1000) < 120 ? 1.2 : 0;
+    var x = u.x, y = u.y + bob + lunge * (u.facing || 1) * -0.6;
+    var flash = (now - (u.hitT || -9) * 1000) < 110;
+
+    ctx.save();
+    if (a.shape === "square") {
+      ctx.fillStyle = flash ? "#ffffff" : a.color;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    } else if (a.shape === "triangle") {
+      ctx.fillStyle = flash ? "#ffffff" : a.color;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.2);
+      ctx.lineTo(x + r, y + r);
+      ctx.lineTo(x - r, y + r);
+      ctx.closePath();
+      ctx.fill();
+    } else if (a.shape === "diamond") {
+      ctx.fillStyle = flash ? "#ffffff" : a.color;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.3);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r * 1.3);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (a.shape === "shield") {
+      ctx.fillStyle = flash ? "#ffffff" : a.color;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y - r * 0.4);
+      ctx.lineTo(x + r * 0.7, y + r);
+      ctx.lineTo(x - r * 0.7, y + r);
+      ctx.lineTo(x - r, y - r * 0.4);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = flash ? "#ffffff" : a.color;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (u.side === 2) {
+      ctx.strokeStyle = "rgba(240,160,75,0.9)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (u.hp < u.maxHp) {
+      var frac = Math.max(0, u.hp / u.maxHp);
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(x - r, y - r - 2.6, r * 2, 1.4);
+      ctx.fillStyle = u.side === 1 ? "#7fe3cd" : "#f0a04b";
+      ctx.fillRect(x - r, y - r - 2.6, r * 2 * frac, 1.4);
+    }
+  }
+
+  function draw(now) {
+    drawArena();
+    state.towers.forEach(function (t) { drawTower(t, now); });
+    state.units.forEach(function (u) { drawUnit(u, now); });
+    state.projectiles.forEach(function (p) {
+      var k = p.t / p.dur;
+      ctx.fillStyle = p.side === 1 ? "#9ef2e0" : "#ffd39b";
+      ctx.beginPath();
+      ctx.arc(p.x + (p.tx - p.x) * k, p.y + (p.ty - p.y) * k, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    floaters.forEach(function (f) {
+      var age = (now - f.t0) / 900;
+      if (age > 1) return;
+      ctx.globalAlpha = 1 - age;
+      ctx.fillStyle = f.color;
+      ctx.font = "600 5px -apple-system,Segoe UI,Roboto,sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(f.text, f.x, f.y - age * 8);
+      ctx.globalAlpha = 1;
+    });
+    floaters = floaters.filter(function (f) { return (now - f.t0) / 900 <= 1; });
+
+    if (drag) {
+      var pt = screenToWorld(drag.x, drag.y);
+      if (pt) {
+        var ok = E.canDeployAt(state, 1, pt.x, pt.y);
+        ctx.fillStyle = ok ? "rgba(62,201,176,0.25)" : "rgba(240,90,90,0.2)";
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ok ? "#3ec9b0" : "#f05a5a";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    } else if (selected >= 0) {
+      ctx.fillStyle = "rgba(62,201,176,0.06)";
+      ctx.fillRect(0, E.RIVER_BOTTOM, E.W, E.H - E.RIVER_BOTTOM);
     }
   }
 
   /* ---------- hud ---------- */
-  function paintCards() {
-    cardsEl.innerHTML = "";
-    CARD_ORDER.forEach(function (id) {
-      var card = E.CARDS[id];
-      var el = document.createElement("button");
-      el.className = "card" + (selected === id ? " sel" : "");
-      el.dataset.card = id;
-      el.innerHTML = "<span class=\"cname\">" + card.name + "</span><span class=\"ccost\">" + card.cost + "</span>";
-      el.disabled = state.elixir[0] < card.cost;
-      el.addEventListener("click", function () {
-        selected = selected === id ? null : id;
-        paintCards();
-      });
-      cardsEl.appendChild(el);
-    });
-  }
-
   function paintHud() {
     var e = state.elixir[0];
     elixirEl.style.width = (e / E.ELIXIR_MAX * 100).toFixed(1) + "%";
-    timerEl.textContent = Math.max(0, Math.ceil(state.seconds - state.time)) + "s";
-    var you = Math.max(0, Math.round(state.base[0].hp));
-    var them = Math.max(0, Math.round(state.base[1].hp));
-    hpYou.textContent = you;
-    hpAi.textContent = them;
-    var youBar = document.getElementById("hp-you-bar");
-    var aiBar = document.getElementById("hp-ai-bar");
-    if (youBar) youBar.style.width = (you / state.base[0].max * 100) + "%";
-    if (aiBar) aiBar.style.width = (them / state.base[1].max * 100) + "%";
-    var needsPaint = false;
-    for (var i = 0; i < cardsEl.children.length; i++) {
-      var id = cardsEl.children[i].dataset.card;
-      var shouldDisable = e < E.CARDS[id].cost;
-      if (cardsEl.children[i].disabled !== shouldDisable) { cardsEl.children[i].disabled = shouldDisable; needsPaint = true; }
-    }
-    if (needsPaint) paintCards();
+    elixirNum.textContent = Math.floor(e);
+    var left = E.clock(state);
+    clockEl.textContent = Math.floor(left / 60) + ":" + ("0" + Math.floor(left % 60)).slice(-2);
+    phaseEl.textContent = state.phase === "overtime" ? "Overtime" : "Regulation";
+    paintCrowns("crowns-you", state.crowns[0], true);
+    paintCrowns("crowns-ai", state.crowns[1], false);
+    Array.prototype.forEach.call(handEl.children, function (el, idx) {
+      if (el.classList.contains("next")) return;
+      var id = hand[idx];
+      if (!id) return;
+      el.classList.toggle("off", e < E.CARDS[id].cost);
+    });
   }
 
-  function updateLog() {
-    if (ai && ai.last) {
-      logEl.textContent = "Engine: " + ai.last.reason + " \u2014 " + E.CARDS[ai.last.card].name +
-        " in lane " + (ai.last.lane + 1) + ".";
+  function paintCrowns(elId, n, mine) {
+    var el = document.getElementById(elId);
+    var html = "";
+    for (var i = 0; i < 3; i++) {
+      html += "<svg class='crown" + (i < n ? " on" : "") + "' viewBox='0 0 24 24' fill='" + (mine ? "#3ec9b0" : "#f0a04b") + "'><path d='M3 18h18l-2-9-4 3-3-6-3 6-4-3z'/></svg>";
     }
+    el.innerHTML = html;
   }
 
-  /* ---------- input ---------- */
-  function deployAt(clientX, clientY) {
-    if (!state || state.over || !selected) return;
-    var rect = canvas.getBoundingClientRect();
-    var y = (clientY - rect.top) / rect.height * E.H;
-    if (y < E.H / 2) return;                       /* only your half */
-    var lane = (clientX - rect.left) / rect.width * E.W < E.W / 2 ? 0 : 1;
-    if (E.deploy(state, 1, selected, lane)) {
-      selected = null;
-      paintCards();
-    }
+  /* ---------- match ---------- */
+  function startMatch() {
+    state = E.createMatch();
+    ai = AI.createPolicy(2);
+    dealHand();
+    selected = -1;
+    overlay.classList.remove("show");
+    paintHand();
+    paintHud();
   }
 
-  canvas.addEventListener("pointerdown", function (ev) {
-    ev.preventDefault();
-    deployAt(ev.clientX, ev.clientY);
-  });
-  again.addEventListener("click", newMatch);
-  window.addEventListener("resize", resize);
+  function endMatch() {
+    var win = state.winner === 1, draw = state.winner === 0;
+    var gained = win ? 40 : draw ? 10 : 5;
+    if (profile) {
+      profile.gems += gained;
+      if (win) profile.wins++; else if (!draw) profile.losses++;
+      saveProfile();
+      paintProfile();
+    }
+    beep(win ? 660 : 220, 0.5, "sine", 0.06);
+    setTimeout(function () { beep(win ? 880 : 180, 0.6, "sine", 0.05); }, 160);
+    sheet.innerHTML =
+      "<h2>" + (win ? "Victory" : draw ? "Draw" : "Defeat") + "</h2>" +
+      "<div class='crownrow'>" + crownsRow(state.crowns[0], "#3ec9b0") + "</div>" +
+      "<p>" + (win ? "You took " + state.crowns[0] + " crown" + (state.crowns[0] === 1 ? "" : "s") + "."
+        : draw ? "Nobody broke through." : "The opponent took " + state.crowns[1] + " crown" + (state.crowns[1] === 1 ? "" : "s") + ".") + "</p>" +
+      "<div class='rewards'>+" + gained + " gems</div>" +
+      "<button id='again'>Play again</button>";
+    overlay.classList.add("show");
+    document.getElementById("again").addEventListener("click", startMatch);
 
-  /* ---------- loop ---------- */
+  }
+
+  function crownsRow(n, color) {
+    var html = "";
+    for (var i = 0; i < 3; i++) {
+      html += "<svg class='" + (i < n ? "on" : "") + "' viewBox='0 0 24 24' fill='" + color + "'><path d='M3 18h18l-2-9-4 3-3-6-3 6-4-3z'/></svg>";
+    }
+    return html;
+  }
+
   function frame(now) {
     if (!last) last = now;
     var dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     acc += dt;
-    var stepSize = 1 / 60;
-    while (acc >= stepSize) {
-      if (!state.over) ai.decide(state, 2, stepSize);
-      E.step(state, stepSize);
-      acc -= stepSize;
+    var wasOver = state.over;
+    while (acc >= E.TICK) {
+      if (!state.over) ai.decide(state, 2, E.TICK);
+      E.step(state, E.TICK);
+      acc -= E.TICK;
     }
     paintHud();
-    updateLog();
-    draw();
-    if (state.over && !overlay.classList.contains("show")) {
-      overlayText.textContent = state.winner === 1 ? "You broke the tower."
-        : state.winner === 2 ? "The engine broke yours." : "Time. Dead even.";
-      overlay.classList.add("show");
-    }
+    draw(now);
+    if (state.over && !wasOver) endMatch();
     requestAnimationFrame(frame);
   }
 
-  newMatch();
-  resize();
+  window.addEventListener("resize", layout);
+  paintProfile();
+  layout();
+  startMatch();
   requestAnimationFrame(frame);
+
 })();

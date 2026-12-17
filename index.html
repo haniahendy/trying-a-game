@@ -3,114 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Boody's, a two-lane battle against a planning opponent</title>
+<title>Boody's</title>
 <style>
-  :root { --ink:#e9f1f6; --muted:#93a6b4; --line:#22323f; --accent:#3ec9b0; --warn:#e0a26a; }
+  :root { --ink:#f2f6f9; --muted:#9db0bf; --line:#243444; --gold:#f0c07a; --teal:#3ec9b0; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html, body { margin:0; height:100%; background:#0b141c; color:var(--ink);
+  html, body { margin:0; height:100%; background:#0a1219; color:var(--ink); overflow:hidden;
     font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-  body { display:flex; justify-content:center; }
-  .app { width:100%; max-width:980px; padding:14px 14px 22px; display:flex; flex-direction:column; gap:10px; }
-  header { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
-  h1 { font-size:17px; margin:0; letter-spacing:-0.01em; }
-  .tag { color:var(--muted); font-size:12px; }
-  .banner { border:1px solid #2a3b49; background:linear-gradient(180deg,#152430,#111d26); border-radius:12px;
-          padding:10px 13px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
-  .banner-name { font-size:13px; font-weight:600; color:#f0c07a; letter-spacing:0.02em; }
-  .banner-line { font-size:12px; color:var(--muted); }
-  .chips { display:flex; gap:8px; flex-wrap:wrap; }
-  .chip { font-size:11.5px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:4px 10px; }
-  .chip b { color:var(--ink); font-weight:600; }
-  .stage { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
-  .arena-wrap { position:relative; border-radius:14px; overflow:hidden;
-                box-shadow:0 14px 40px rgba(0,0,0,0.45); }
-  #arena { display:block; width:100%; height:min(62vh, 560px); touch-action:manipulation; }
-  .hud { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--muted); }
-  .hpbar { flex:1; height:8px; border-radius:6px; background:#16232e; overflow:hidden; }
-  .hpbar i { display:block; height:100%; background:linear-gradient(90deg,#2e9e86,#3ec9b0); }
-  .hpbar.ai i { background:linear-gradient(90deg,#c9762a,#e0a26a); }
-  .hud b { color:var(--ink); font-variant-numeric:tabular-nums; }
-  .elixir { height:10px; border-radius:6px; background:#16232e; overflow:hidden; }
-  .elixir i { display:block; height:100%; width:50%; background:linear-gradient(90deg,#7b5cff,#b18cff); transition:width 120ms linear; }
-  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
-  .card { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:2px;
-          padding:8px 9px; border-radius:10px; border:1px solid var(--line); background:#15232e;
-          color:var(--ink); font:inherit; cursor:pointer; transition:transform 80ms ease, border-color 120ms; }
-  .card .cname { font-size:12.5px; font-weight:600; }
-  .card .ccost { font-size:11px; color:var(--muted); }
-  .card.sel { border-color:var(--accent); transform:translateY(-2px); }
-  .card:disabled { opacity:0.4; cursor:default; }
-  .card::after { content:""; position:absolute; inset:auto 0 0 0; height:2px; border-radius:0 0 10px 10px;
-                 background:var(--accent); opacity:0; }
-  .card.sel::after { opacity:1; }
-  #ai-log { font-size:12px; color:var(--muted); min-height:16px; }
-  .side { display:flex; flex-direction:column; gap:8px; }
-  .side p { margin:0; font-size:12px; color:var(--muted); line-height:1.55; }
-  .side a { color:var(--accent); text-decoration:none; }
-  #overlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
-             background:rgba(8,15,21,0.82); backdrop-filter:blur(2px); }
+  #app { position:relative; height:100%; display:flex; flex-direction:column; align-items:center; }
+  .topbar { width:100%; max-width:560px; display:flex; align-items:center; gap:10px; padding:8px 12px 4px; }
+  .who { display:flex; align-items:center; gap:7px; font-size:12.5px; }
+  .avatar { width:24px; height:24px; border-radius:50%; background:linear-gradient(140deg,#3ec9b0,#1f7a6b);
+            display:grid; place-items:center; font-size:11px; font-weight:700; color:#06231d; }
+  .who b { font-weight:600; }
+  .gems { margin-left:auto; display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--gold); }
+  .gems svg { width:13px; height:13px; }
+  .crowns { display:flex; gap:4px; align-items:center; font-size:12px; color:var(--muted); }
+  .crown { width:13px; height:13px; opacity:0.25; }
+  .crown.on { opacity:1; }
+  .clock { font-variant-numeric:tabular-nums; font-size:13px; font-weight:600; }
+  .phase { font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); }
+  #stage { position:relative; flex:1; width:100%; max-width:560px; display:flex; justify-content:center; }
+  canvas { display:block; height:100%; touch-action:none; }
+  .bottom { width:100%; max-width:560px; padding:6px 10px 10px; display:flex; flex-direction:column; gap:6px; }
+  .elixir { height:12px; border-radius:7px; background:#16232e; overflow:hidden; position:relative; }
+  .elixir i { display:block; height:100%; background:linear-gradient(90deg,#8b5cf6,#c084fc); width:50%; transition:width 100ms linear; }
+  .elixir span { position:absolute; right:8px; top:-1px; font-size:10px; font-weight:700; color:#fff; text-shadow:0 1px 2px #000; }
+  .hand { display:grid; grid-template-columns:repeat(4,1fr) 46px; gap:6px; }
+  .card { position:relative; border-radius:9px; border:1px solid var(--line); background:#15232e; color:var(--ink);
+          padding:6px 6px 5px; font:inherit; text-align:left; cursor:grab; overflow:hidden; min-height:62px; }
+  .card .cname { font-size:11.5px; font-weight:600; display:block; line-height:1.2; }
+  .card .ccost { position:absolute; top:3px; right:4px; font-size:10px; font-weight:700; color:#c084fc; }
+  .card .art { position:absolute; right:4px; bottom:4px; width:26px; height:26px; opacity:0.9; }
+  .card.off { opacity:0.45; }
+  .card.next { cursor:default; background:#101c26; }
+  .card.next .cname { font-size:9px; color:var(--muted); }
+  #overlay { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:20;
+             background:rgba(6,12,18,0.86); backdrop-filter:blur(3px); padding:20px; }
   #overlay.show { display:flex; }
-  .sheet { text-align:center; padding:20px; }
-  #overlay-text { font-size:16px; margin-bottom:12px; }
-  #again { font:inherit; font-size:13px; padding:9px 16px; border-radius:9px; border:1px solid var(--accent);
-           background:transparent; color:var(--accent); cursor:pointer; }
-  @media (min-width:760px) {
-    .stage { grid-template-columns:minmax(0,420px) minmax(220px,1fr); align-items:start; }
-    #arena { height:min(72vh, 620px); }
-  }
+  .sheet { width:100%; max-width:340px; background:#111d26; border:1px solid var(--line); border-radius:16px;
+           padding:20px; text-align:center; }
+  .sheet h2 { margin:0 0 6px; font-size:20px; }
+  .sheet p { margin:0 0 14px; font-size:12.5px; color:var(--muted); line-height:1.6; }
+  .sheet input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#0d1720;
+                 color:var(--ink); font:inherit; font-size:14px; margin-bottom:10px; }
+  .sheet button { width:100%; padding:11px; border-radius:10px; border:0; font:inherit; font-size:14px; font-weight:600;
+                  background:linear-gradient(180deg,#3ec9b0,#2a9c86); color:#06231d; cursor:pointer; }
+  .sheet button.ghost { background:transparent; border:1px solid var(--line); color:var(--muted); font-weight:500; margin-top:8px; }
+  .crownrow { display:flex; justify-content:center; gap:10px; margin:6px 0 14px; }
+  .crownrow svg { width:26px; height:26px; opacity:0.25; }
+  .crownrow svg.on { opacity:1; }
+  .rewards { font-size:12.5px; color:var(--gold); margin-bottom:12px; }
+  .mute { background:none; border:0; color:var(--muted); font-size:15px; cursor:pointer; padding:0 2px; }
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <h1>Boody's</h1>
-    <span class="tag">two lanes, four units, an opponent that reads the board before it spends</span>
-  </header>
-
-  <div class="banner">
-    <span class="banner-name">Everything unlocked</span>
-    <span class="banner-line">All four cards are available from the first second. Gems and credits are unlimited here,
-    because nothing in this game is for sale and there is nothing to grind for.</span>
+<div id="app">
+  <div class="topbar">
+    <div class="crowns"><svg class="crown on" viewBox="0 0 24 24" fill="#f0c07a"><path d="M3 18h18l-2-9-4 3-3-6-3 6-4-3z"/></svg><b id="wins">0</b><span>W</span></div>
+    <div class="gems"><svg viewBox="0 0 24 24" fill="#f0c07a"><path d="M12 2l6 7-6 13L6 9z"/></svg><b id="gems">0</b></div>
+    <button class="mute" id="mute" title="Sound">&#128266;</button>
   </div>
 
-  <div class="chips" aria-label="Player resources">
-    <span class="chip">Gems <b>&#8734;</b></span>
-    <span class="chip">Credits <b>&#8734;</b></span>
-    <span class="chip">Cards <b>4 / 4 unlocked</b></span>
-    <span class="chip">Chests <b>none to open</b></span>
+  <div class="topbar" style="padding-top:0">
+    <div class="crowns" id="crowns-you"></div>
+    <div class="clock" id="clock">3:00</div>
+    <span class="phase" id="phase">Regulation</span>
+    <div class="crowns" id="crowns-ai" style="margin-left:auto"></div>
   </div>
 
-  <div class="stage">
-    <div>
-      <div class="arena-wrap">
-        <canvas id="arena" aria-label="Battle arena"></canvas>
-        <div id="overlay"><div class="sheet"><div id="overlay-text"></div><button id="again">Play again</button></div></div>
-      </div>
+  <div id="stage"><canvas id="arena"></canvas></div>
 
-      <div class="hud" style="margin-top:10px">
-        <span>You <b id="hp-you">1000</b></span>
-        <div class="hpbar"><i id="hp-you-bar" style="width:100%"></i></div>
-        <span id="timer">90s</span>
-        <div class="hpbar ai"><i id="hp-ai-bar" style="width:100%"></i></div>
-        <span>Engine <b id="hp-ai">1000</b></span>
-      </div>
-      <div class="elixir" style="margin:8px 0 10px"><i id="elixir"></i></div>
-      <div class="cards" id="cards"></div>
-      <div id="ai-log" style="margin-top:8px"></div>
-    </div>
-
-    <div class="side">
-      <p><strong>How to play.</strong> Tap a card, then tap your half of the field to drop it in that lane. Units
-      walk toward the enemy tower and fight whatever they meet. First tower down wins; otherwise the tower with more
-      health at 90 seconds takes it. Elixir refills on its own and doubles for the last 30 seconds.</p>
-      <p><strong>The opponent.</strong> It scores every legal deployment against what is actually on the board:
-      which of your units are closing on which lane, what counters them, how much elixir it would have left, and
-      whether it has a unit at your tower worth supporting. The line under the cards is its last decision in its own
-      words.</p>
-      <p><a href="evaluation.html">How often it wins, measured</a> against two baselines.</p>
-    </div>
+  <div class="bottom">
+    <div class="elixir"><i id="elixir"></i><span id="elixir-num">5</span></div>
+    <div class="hand" id="hand"></div>
   </div>
 </div>
+
+<div id="overlay"><div class="sheet" id="sheet"></div></div>
 
 <script src="src/engine.js"></script>
 <script src="src/ai.js"></script>

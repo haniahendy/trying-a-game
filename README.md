@@ -1,95 +1,61 @@
 # Boody's
 
-A two-lane battle game you can play in a browser, against an opponent that reads the board before it spends.
-
-Every card is unlocked from the first second, gems and credits are unlimited, and nothing is for sale: the game is
-about the match, not about what you own.
+A Clash-Royale-style arena game that runs in a browser, on a phone or a laptop, with no install, no account and
+nothing to buy.
 
 Play it: https://haniahendy.github.io/boodys/
-How strong the opponent is, measured: https://haniahendy.github.io/boodys/evaluation.html
 
-## The game
+## What is playable right now
 
-Two lanes, two towers, ninety seconds. You have four cards and an elixir bar that refills on its own. Tap a card,
-then tap your half of the field to drop it in that lane. Units walk at the enemy tower and fight whatever they meet.
-Take the tower down to win; if the clock runs out, the tower with more health wins. Elixir flows twice as fast for
-the last thirty seconds.
+- **Arena:** a king tower and two princess towers per side, a river and two bridges. Units path to a bridge, cross,
+  and fight.
+- **Cards:** a hand of four, a visible next card, and a deck that cycles as you play. Eight cards, costs 2 to 6.
+- **Elixir:** starts at 5, caps at 10, one every 2.8 s, double for the last minute of regulation and the first minute
+  of overtime, triple for the last minute of overtime.
+- **Deploying:** drag a card onto your half and drop it, or tap the card then tap the field. The drop marker turns
+  green where the placement is legal. When a princess tower falls, the half-lane behind it opens up.
+- **Crowns and overtime:** a princess tower is a crown, the king is three, three crowns ends the match. Level at 3:00
+  goes to sudden-death overtime.
+- **The opponent:** a policy that reads the board every 0.55 s, scores its cards against what is actually coming, and
+  places them in the threatened lane.
+- **Sound, animation and screens:** synthesised sound effects with a mute button, walking and attacking animation,
+  damage flashes, projectiles, and a victory, defeat or draw screen with crowns and gems.
 
-It works with a finger on a phone and with a mouse on a laptop: the field scales to the window, and cards are
-buttons you can click.
+Not built yet, and I will not pretend otherwise: card collection and upgrades, more than one arena, chests or
+trophies, and a deck editor. Those are the next stages.
 
-## The opponent
+## No accounts
 
-It is not random and it does not follow a script. Every 0.6 seconds it scores what it could deploy against the actual
-board, then either answers or saves:
+There is no sign up and no sign in. The page has no server behind it, so there is nothing to log into. Gems and your
+win count are kept in this browser's local storage on this device; clearing site data resets them, and they do not
+follow you to another device.
 
-- **Threats.** Enemy units that have crossed into its half are scored per lane by health, damage and how close they
-  are to its tower. The lane with the bigger threat is the lane it defends.
-- **Counters.** A table of how each unit answers each other unit. An archer is the right answer to a giant, a knight
-  to a swarm of goblins. The table is in `src/engine.js` and on the evaluation page.
-- **Economy.** It keeps a small reserve unless the threat is real, and only starts a push with elixir to spare, so it
-  is not permanently broke the way a "spend everything" policy is.
-- **Follow-through.** If one of its units is already at your tower, it sends support behind it in that lane.
+## How it is built
 
-Its last decision is printed under the cards in plain words, so you can see what it thought it was answering.
+```
+index.html          the game shell and styles
+src/engine.js       rules: towers, bridges, units, elixir, crowns, overtime (pure, no DOM)
+src/ai.js           the opponent's policy, plus two baselines used for measurement
+src/game.js         canvas rendering, hand, drag and drop, sound, screens
+tests/              node tests for the engine and the policy
+DESIGN.md           the real-game mechanics this copies, with sources, and the gaps
+classic/            the first, simpler version, kept for reference
+```
 
-## Measured strength
-
-`node src/evaluate.js` plays full matches with the same engine the page runs and writes `results/eval.json`. Forty
-matches per match-up, opponent always on side two:
-
-| match-up | win rate | average length | tower advantage |
-|---|---|---|---|
-| vs random deploys | 92.5% (37/40) | 57.7 s | +717 HP |
-| vs cheapest-available deploys | 100% (40/40) | 90 s (won on the timer) | +732 HP |
-| vs itself | 5/5 on the timer | 90 s | +164 HP |
-
-The honest parts:
-
-- A "win" is a match win, and matches can be won on the timer by having more tower health, so this is not a
-  tower-destruction rate. Every win against the cheapest-available baseline came on the timer.
-- It loses about one match in thirteen to random deploys. Random play at this scale is noisy, and a policy that saves
-  elixir for the right counter can be overrun by cheap units before it can afford to answer.
-- Against itself it never breaks a tower inside ninety seconds, which says the defence is stronger than the attack
-  when both sides defend well. A human who deploys faster than the policy clock can break that.
-
-## Running it
-
-Everything is static files. No build step, no dependencies, no network calls.
+Everything is static. No build step, no dependencies, no network calls.
 
 ```bash
-git clone <this repo> && cd boodys
-python3 -m http.server 8000    # then open http://localhost:8000
-node tests/engine.test.js      # rules, damage, elixir
-node tests/ai.test.js          # the policy's decisions
-node src/evaluate.js           # tournament, writes results/eval.json
-node src/build_eval_page.js    # rebuilds evaluation.html from that file
+python3 -m http.server 8000     # then open http://localhost:8000
+node tests/engine.test.js
+node tests/ai.test.js
 ```
 
-## Layout
+## Honest limits
 
-```
-index.html            the game
-evaluation.html       generated from results/eval.json
-src/engine.js         rules: units, movement, combat, towers, elixir
-src/ai.js             the opponent's policy and two baselines
-src/game.js           canvas rendering, input, the match loop
-src/evaluate.js       the tournament that produces the numbers
-src/build_eval_page.js
-tests/                node test files
-```
-
-The engine is pure: no canvas, no timers, no randomness. The page and the tournament run exactly the same rules,
-which is why the numbers on the evaluation page describe the game you actually play.
-
-## Limits
-
-- Single player only. There is no network code and no second human.
-- The opponent is a heuristic policy, not a learned one: it has no training data and does not improve with play.
-- Balance was tuned against the two baselines above and nothing else. A player who finds a cheap exploit will keep
-  winning until the unit numbers change.
-- The simulation is deterministic, so the same sequence of deployments always gives the same match.
-- Two lanes and four cards is the whole game. There is no deck building, no upgrades and no progression, on purpose.
+- The opponent is a heuristic, not a learned agent: it does not improve and it does not remember.
+- Balance is tuned by hand and tested only against two dumb baselines, so a good player will find holes.
+- Pathing is simple and units can be pulled out of position by anything in their aggro radius.
+- The simulation is deterministic: the same inputs always give the same match.
 
 ## Licence
 

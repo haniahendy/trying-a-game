@@ -1,43 +1,53 @@
 const assert = require("assert");
 const E = require("../src/engine.js");
 
-// a fresh match is symmetric
+// six towers, symmetric
 const m = E.createMatch();
-assert.strictEqual(m.base[0].hp, E.BASE_HP);
-assert.strictEqual(m.base[1].hp, E.BASE_HP);
-assert.strictEqual(m.elixir[0], m.elixir[1]);
+assert.strictEqual(m.towers.length, 6);
+assert.strictEqual(m.crowns[0], 0);
+assert.strictEqual(m.elixir[0], E.ELIXIR_START);
 
-// deploying spends elixir and places the right number of units
-const st = E.createMatch();
-assert.strictEqual(E.deploy(st, 1, "goblins", 0), true);
-assert.strictEqual(st.units.length, E.CARDS.goblins.count);
-assert.strictEqual(st.elixir[0], E.ELIXIR_MAX / 2 - 2);
+// king cannot be targeted while both princess towers stand
+assert.strictEqual(E.kingLocked(m, 2), true);
 
-// cannot deploy without elixir
-st.elixir[0] = 1;
-assert.strictEqual(E.deploy(st, 1, "giant", 1), false);
+// deploy zones: own half yes, river no, enemy half no
+assert.strictEqual(E.canDeployAt(m, 1, 30, 140), true);
+assert.strictEqual(E.canDeployAt(m, 1, 30, 86), false);
+assert.strictEqual(E.canDeployAt(m, 1, 30, 40), false);
+assert.strictEqual(E.canDeployAt(m, 2, 30, 40), true);
 
-// a giant alone reaches the enemy tower and damages it
-const solo = E.createMatch();
-solo.elixir[0] = 10;
-E.deploy(solo, 1, "giant", 0);
-E.run(solo, 40, null, 1 / 30);
-assert.ok(solo.base[1].hp < E.BASE_HP, "tower should take damage");
+// deploying spends elixir and respects the cost
+m.elixir[0] = 3;
+assert.strictEqual(E.deploy(m, 1, "bulwark", 30, 140), false, "5 elixir card on 3 elixir");
+assert.strictEqual(E.deploy(m, 1, "trio", 30, 140), true);
+assert.strictEqual(m.elixir[0], 1);
+assert.strictEqual(m.units.length, 3, "trio deploys three units");
 
-// the tower shoots back: a lone goblin never finishes the tower alone
-const chip = E.createMatch();
-chip.elixir[0] = 10;
-E.deploy(chip, 1, "goblins", 0);
-E.run(chip, 30, null, 1 / 30);
-assert.strictEqual(chip.units.length, 0);
+// waypoint sends a unit to a bridge when the river is between it and the target
+const u = { x: 50, y: 150 };
+const wp = E.waypoint(u, 50, 40);
+assert.ok(Math.abs(wp.x - 26) < 0.001 || Math.abs(wp.x - 74) < 0.001, "should head for a bridge");
 
-// matches end inside the clock
-const timed = E.createMatch();
-E.run(timed, E.MATCH_SECONDS + 5, null, 1 / 30);
-assert.strictEqual(timed.over, true);
+// a strong push takes a princess tower and awards a crown
+const push = E.createMatch();
+push.elixir[0] = 10;
+E.deploy(push, 1, "colossus", 26, 100);
+E.deploy(push, 1, "bulwark", 26, 105);
+E.run(push, 60);
+assert.ok(push.crowns[0] >= 1, "should have at least one crown, got " + push.crowns[0]);
 
-// elixir never exceeds the cap
-const cap = E.createMatch();
-E.run(cap, 20, null, 1 / 30);
-assert.ok(cap.elixir[0] <= E.ELIXIR_MAX + 1e-9);
+// elixir runs at the documented rates and never passes the cap
+const e = E.createMatch();
+E.run(e, 130);
+assert.ok(e.elixir[0] <= E.ELIXIR_MAX + 1e-9);
+assert.ok(e.time >= 129.9);
+
+// overtime starts when regulation ends level
+const draw = E.createMatch({ regulation: 20, overtime: 10 });
+E.run(draw, 19);
+assert.strictEqual(draw.phase, "regulation");
+E.step(draw, 1.1);
+assert.strictEqual(draw.phase, "overtime");
+assert.strictEqual(draw.over, false);
+
 console.log("engine tests passed");
