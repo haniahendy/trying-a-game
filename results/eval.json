@@ -1,0 +1,113 @@
+{
+  "generated": "2026-12-17T03:32:59.422Z",
+  "engine": {
+    "match_seconds": 90,
+    "base_hp": 1000,
+    "elixir_max": 10,
+    "elixir_per_second": 0.5,
+    "double_elixir_after": 60,
+    "cards": {
+      "knight": {
+        "name": "Knight",
+        "cost": 3,
+        "hp": 400,
+        "dmg": 60,
+        "range": 6,
+        "speed": 10,
+        "cd": 1,
+        "count": 1
+      },
+      "archer": {
+        "name": "Archer",
+        "cost": 3,
+        "hp": 140,
+        "dmg": 35,
+        "range": 24,
+        "speed": 10,
+        "cd": 0.8,
+        "count": 1
+      },
+      "giant": {
+        "name": "Giant",
+        "cost": 5,
+        "hp": 800,
+        "dmg": 110,
+        "range": 6,
+        "speed": 6.5,
+        "cd": 1.5,
+        "count": 1
+      },
+      "goblins": {
+        "name": "Goblins",
+        "cost": 2,
+        "hp": 75,
+        "dmg": 18,
+        "range": 5,
+        "speed": 13,
+        "cd": 0.65,
+        "count": 3
+      }
+    },
+    "counters": {
+      "knight": {
+        "goblins": 2,
+        "archer": 2,
+        "knight": 1,
+        "giant": 0
+      },
+      "archer": {
+        "giant": 2,
+        "knight": 0,
+        "goblins": 1,
+        "archer": 1
+      },
+      "giant": {
+        "archer": 2,
+        "knight": 1,
+        "goblins": 1,
+        "giant": 1
+      },
+      "goblins": {
+        "knight": 2,
+        "giant": 1,
+        "archer": 2,
+        "goblins": 1
+      }
+    }
+  },
+  "results": [
+    {
+      "label": "opponent vs random deploys",
+      "games": 40,
+      "wins": 37,
+      "losses": 3,
+      "draws": 0,
+      "win_rate": 0.925,
+      "avg_seconds": 57.7,
+      "avg_tower_advantage": 717,
+      "avg_deployments": 14.3
+    },
+    {
+      "label": "opponent vs cheapest-available deploys",
+      "games": 40,
+      "wins": 40,
+      "losses": 0,
+      "draws": 0,
+      "win_rate": 1,
+      "avg_seconds": 90,
+      "avg_tower_advantage": 732,
+      "avg_deployments": 24
+    },
+    {
+      "label": "opponent vs itself",
+      "games": 5,
+      "wins": 5,
+      "losses": 0,
+      "draws": 0,
+      "win_rate": 1,
+      "avg_seconds": 90,
+      "avg_tower_advantage": 164,
+      "avg_deployments": 20
+    }
+  ]
+}
