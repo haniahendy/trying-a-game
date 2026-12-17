@@ -1,9 +1,9 @@
-# Towerline
+# Trying a Game
 
 A Clash-Royale-style arena game that runs in a browser, on a phone or a laptop, with no install, no account and
 nothing to buy.
 
-Play it: https://haniahendy.github.io/boodys/
+Play it: https://haniahendy.github.io/trying-a-game/
 
 ## What is playable right now
 

@@ -1,6 +1,6 @@
 # What this game copies, and from where
 
-Towerline is built to feel like Clash Royale, with original names and original art. This file records the real
+Trying a Game is built to feel like Clash Royale, with original names and original art. This file records the real
 game's mechanics that were used as the reference, so the design is checkable rather than vibes.
 
 ## Rules taken from the real game
