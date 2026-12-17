@@ -13,6 +13,7 @@
   var phaseEl = document.getElementById("phase");
   var elixirEl = document.getElementById("elixir");
   var elixirNum = document.getElementById("elixir-num");
+  var tellEl = document.getElementById("ai-reason");
 
   var STORE_KEY = "boodys-profile-v1";
   var profile = loadProfile();
@@ -27,6 +28,7 @@
   var scale = 1, offX = 0, offY = 0;
   var floaters = [];
   var muted = false;
+  var paused = true;
 
   var ART = {
     bulwark:  { color: "#6f9bd1", shape: "square", label: "B" },
@@ -55,7 +57,51 @@
     document.getElementById("wins").textContent = profile ? profile.wins : 0;
   }
 
-  if (!profile) { profile = { gems: 500, wins: 0, losses: 0 }; saveProfile(); }
+  if (!profile) { profile = { gems: 500, wins: 0, losses: 0 }; }
+  if (!profile.difficulty || !AI.DIFFICULTIES[profile.difficulty]) profile.difficulty = AI.DEFAULT_DIFFICULTY;
+  saveProfile();
+
+  /* ---------- difficulty ---------- */
+  var LEVELS = ["easy", "normal", "hard"];
+
+  function levelButtons() {
+    return LEVELS.map(function (k) {
+      var p = AI.DIFFICULTIES[k];
+      return "<button class='lvlbtn" + (profile.difficulty === k ? " on" : "") + "' data-level='" + k + "'>" +
+        p.label + "<small>" + p.blurb + "</small></button>";
+    }).join("");
+  }
+
+  function paintLevel() {
+    var el = document.getElementById("lvl");
+    if (el) el.textContent = AI.DIFFICULTIES[profile.difficulty].label;
+  }
+
+  function applyLevel(level) {
+    profile.difficulty = level;
+    saveProfile();
+    paintLevel();
+    if (ai) ai = AI.createPolicy(2, profile.difficulty);
+  }
+
+  function bindLevelButtons(rootEl) {
+    Array.prototype.forEach.call(rootEl.querySelectorAll(".lvlbtn"), function (b) {
+      b.addEventListener("click", function () {
+        applyLevel(b.dataset.level);
+        Array.prototype.forEach.call(rootEl.querySelectorAll(".lvlbtn"), function (x) {
+          x.classList.toggle("on", x === b);
+        });
+      });
+    });
+  }
+
+  var lvlEl = document.getElementById("lvl");
+  if (lvlEl) {
+    lvlEl.addEventListener("click", function () {
+      var i = LEVELS.indexOf(profile.difficulty);
+      applyLevel(LEVELS[(i + 1) % LEVELS.length]);
+    });
+  }
 
   /* ---------- sound ---------- */
   var audio = null;
@@ -114,7 +160,6 @@
       el.innerHTML = "<span class='cname'>" + card.name + "</span><span class='ccost'>" + card.cost + "</span>" +
         "<span class='art'>" + artSvg(id) + "</span>";
       el.addEventListener("pointerdown", function (ev) { beginDrag(ev, i); });
-      el.addEventListener("click", function () { if (!drag) selectCard(i); });
       handEl.appendChild(el);
     });
     var nx = document.createElement("button");
@@ -163,43 +208,52 @@
     return "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='7' fill='" + a.color + "'/></svg>";
   }
 
-  function selectCard(i) {
-    selected = selected === i ? -1 : i;
+  /* Input. A tap on a card selects it, a tap on your half drops it. Dragging still
+     works too: press a card, drag onto the field, let go. Taps must not depend on
+     a click event, because the hand is rebuilt while the finger is still down. */
+  var TAP_SLOP = 12;
+
+  function paintSelection() {
     Array.prototype.forEach.call(handEl.children, function (el, idx) {
-      el.style.outline = idx === selected ? "2px solid #3ec9b0" : "none";
+      if (el.classList.contains("next")) return;
+      el.classList.toggle("picked", idx === selected);
     });
   }
 
-  function beginDrag(ev, i) {
-    ev.preventDefault();
+  function selectCard(i) {
     selected = i;
-    drag = { index: i, x: ev.clientX, y: ev.clientY };
-    paintHand();
-    Array.prototype.forEach.call(handEl.children, function (el, idx) {
-      el.style.outline = idx === i ? "2px solid #3ec9b0" : "none";
-    });
+    paintSelection();
+  }
+
+  function beginDrag(ev, i) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    if (ev.cancelable) ev.preventDefault();
+    selected = i;
+    drag = { index: i, x: ev.clientX, y: ev.clientY, sx: ev.clientX, sy: ev.clientY, moved: false };
+    paintSelection();
   }
 
   window.addEventListener("pointermove", function (ev) {
     if (!drag) return;
     drag.x = ev.clientX; drag.y = ev.clientY;
+    if (Math.abs(ev.clientX - drag.sx) > TAP_SLOP || Math.abs(ev.clientY - drag.sy) > TAP_SLOP) drag.moved = true;
   });
 
   window.addEventListener("pointerup", function (ev) {
     if (!drag) return;
-    var index = drag.index;
-    var pt = screenToWorld(ev.clientX, ev.clientY);
+    var index = drag.index, moved = drag.moved;
     drag = null;
-    if (pt && hand[index] && E.canDeployAt(state, 1, pt.x, pt.y) && state.elixir[0] >= E.CARDS[hand[index]].cost) {
-      deployHuman(index, pt.x, pt.y);
-    } else {
-      selected = -1;
-      paintHand();
-    }
+    if (!moved) { selected = index; paintSelection(); return; }
+    var pt = screenToWorld(ev.clientX, ev.clientY);
+    if (pt && hand[index]) deployHuman(index, pt.x, pt.y);
+    else paintSelection();
   });
+
+  window.addEventListener("pointercancel", function () { drag = null; paintSelection(); });
 
   canvas.addEventListener("pointerdown", function (ev) {
     if (selected < 0) return;
+    if (ev.cancelable) ev.preventDefault();
     var pt = screenToWorld(ev.clientX, ev.clientY);
     if (pt) deployHuman(selected, pt.x, pt.y);
   });
@@ -207,15 +261,20 @@
   function deployHuman(index, x, y) {
     var id = hand[index];
     if (!id) return;
-    if (state.elixir[0] < E.CARDS[id].cost) return;
-    if (!E.canDeployAt(state, 1, x, y)) return;
+    if (state.elixir[0] < E.CARDS[id].cost) { hint(x, y, "needs " + E.CARDS[id].cost + " elixir"); return; }
+    if (!E.canDeployAt(state, 1, x, y)) { hint(x, y, "your half only"); return; }
     if (E.deploy(state, 1, id, x, y)) {
       beep(320, 0.09, "square", 0.04);
       hand[index] = nextCard;
       nextCard = deckQueue.length ? deckQueue.shift() : shuffled(E.DECK)[0];
       selected = -1;
       paintHand();
+      paintSelection();
     }
+  }
+
+  function hint(x, y, text) {
+    floaters.push({ text: text, x: x, y: y, t0: performance.now(), color: "#f0c07a" });
   }
 
   /* ---------- coordinates ---------- */
@@ -633,6 +692,7 @@
     phaseEl.textContent = state.phase === "overtime" ? "Overtime" : "Regulation";
     paintCrowns("crowns-you", state.crowns[0], true);
     paintCrowns("crowns-ai", state.crowns[1], false);
+    if (tellEl && ai) tellEl.textContent = ai.thought;
     Array.prototype.forEach.call(handEl.children, function (el, idx) {
       if (el.classList.contains("next")) return;
       var id = hand[idx];
@@ -653,12 +713,31 @@
   /* ---------- match ---------- */
   function startMatch() {
     state = E.createMatch();
-    ai = AI.createPolicy(2);
+    ai = AI.createPolicy(2, profile.difficulty);
     dealHand();
     selected = -1;
-    overlay.classList.remove("show");
+    drag = null;
     paintHand();
+    paintSelection();
     paintHud();
+  }
+
+  function showStart() {
+    paused = true;
+    sheet.innerHTML =
+      "<h2>Trying a Game</h2>" +
+      "<p>Tap a card under the field, then tap your own half. Your fighter walks to the bridge on its own and the towers shoot at each other.</p>" +
+      "<div class='levels'>" + levelButtons() + "</div>" +
+      "<button id='play'>Play</button>";
+    bindLevelButtons(sheet);
+    overlay.classList.add("show");
+    document.getElementById("play").addEventListener("click", beginPlay);
+  }
+
+  function beginPlay() {
+    startMatch();
+    paused = false;
+    overlay.classList.remove("show");
   }
 
   function endMatch() {
@@ -678,9 +757,11 @@
       "<p>" + (win ? "You took " + state.crowns[0] + " crown" + (state.crowns[0] === 1 ? "" : "s") + "."
         : draw ? "Nobody broke through." : "The opponent took " + state.crowns[1] + " crown" + (state.crowns[1] === 1 ? "" : "s") + ".") + "</p>" +
       "<div class='rewards'>+" + gained + " gems</div>" +
-      "<button id='again'>Play again</button>";
+      "<button id='again'>Play again</button>" +
+      "<div class='levels'>" + levelButtons() + "</div>";
     overlay.classList.add("show");
-    document.getElementById("again").addEventListener("click", startMatch);
+    bindLevelButtons(sheet);
+    document.getElementById("again").addEventListener("click", beginPlay);
 
   }
 
@@ -699,8 +780,10 @@
     acc += dt;
     var wasOver = state.over;
     while (acc >= E.TICK) {
-      if (!state.over) ai.decide(state, 2, E.TICK);
-      E.step(state, E.TICK);
+      if (!paused && !state.over) {
+        ai.decide(state, 2, E.TICK);
+        E.step(state, E.TICK);
+      }
       acc -= E.TICK;
     }
     paintHud();
@@ -725,8 +808,29 @@
     state.units.forEach(function (u, i) { u.hp = u.maxHp * (0.55 + (i % 4) * 0.1); });
   }
 
+  /* A small read-only window onto the match, used by the tests and by anyone
+     poking at the page. It never changes the game. */
+  window.__board = function () {
+    return {
+      units: state.units.map(function (u) { return { side: u.side, card: u.card, x: Math.round(u.x), y: Math.round(u.y) }; }),
+      mine: state.units.filter(function (u) { return u.side === 1; }).length,
+      theirs: state.units.filter(function (u) { return u.side === 2; }).length,
+      elixir: Math.floor(state.elixir[0]),
+      hand: hand.slice(),
+      thought: ai.thought,
+      difficulty: profile.difficulty,
+      crowns: state.crowns.slice(),
+      time: Math.round(state.time),
+      over: state.over,
+      paused: paused
+    };
+  };
+
   startMatch();
   demoBoard();
+  paintLevel();
+  if (new URLSearchParams(location.search).get("demo") === "1") paused = false;
+  else showStart();
   requestAnimationFrame(frame);
 
 })();
