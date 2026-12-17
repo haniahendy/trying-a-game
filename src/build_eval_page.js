@@ -31,7 +31,7 @@
 
   var html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
-    "<title>Lane Rush, measured</title>\n<style>" +
+    "<title>Boody's, measured</title>\n<style>" +
     "body{margin:0;background:#0b141c;color:#e9f1f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;line-height:1.55}" +
     ".wrap{max-width:820px;margin:0 auto;padding:26px 18px 60px}" +
     "h1{font-size:21px;margin:0 0 6px;letter-spacing:-0.01em}h2{font-size:14px;margin:28px 0 6px}" +

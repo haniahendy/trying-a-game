@@ -1,12 +1,12 @@
-# Lane Rush
+# Boody's
 
 A two-lane battle game you can play in a browser, against an opponent that reads the board before it spends.
 
 Every card is unlocked from the first second, gems and credits are unlimited, and nothing is for sale: the game is
 about the match, not about what you own.
 
-Play it: https://haniahendy.github.io/lane-rush/
-How strong the opponent is, measured: https://haniahendy.github.io/lane-rush/evaluation.html
+Play it: https://haniahendy.github.io/boodys/
+How strong the opponent is, measured: https://haniahendy.github.io/boodys/evaluation.html
 
 ## The game
 
@@ -58,7 +58,7 @@ The honest parts:
 Everything is static files. No build step, no dependencies, no network calls.
 
 ```bash
-git clone <this repo> && cd lane-rush
+git clone <this repo> && cd boodys
 python3 -m http.server 8000    # then open http://localhost:8000
 node tests/engine.test.js      # rules, damage, elixir
 node tests/ai.test.js          # the policy's decisions
