@@ -123,7 +123,38 @@
     handEl.appendChild(nx);
   }
 
+
+  /* The hero portrait: drawn here, in this file, from shapes. No photo is used or shipped. */
+  function heroSvg(size) {
+    var s = size || 26;
+    return "<svg viewBox='0 0 120 120' width='" + s + "' height='" + s + "'>" +
+      "<defs><clipPath id='hc" + s + "'><rect width='120' height='120' rx='14'/></clipPath></defs>" +
+      "<g clip-path='url(#hc" + s + ")'>" +
+      "<rect width='120' height='120' fill='#1b2a36'/>" +
+      "<circle cx='60' cy='54' r='44' fill='#24384a'/>" +
+      "<path d='M16 120 C16 98 34 88 60 88 C86 88 104 98 104 120 Z' fill='#26313f' stroke='#141b23' stroke-width='2.5'/>" +
+      "<path d='M46 88 L60 104 L74 88' fill='#1d2734' stroke='#141b23' stroke-width='2'/>" +
+      "<path d='M60 104 L60 120' stroke='#c9d2da' stroke-width='1.6'/>" +
+      "<path d='M50 78 h20 v14 c0 4 -20 4 -20 0 z' fill='#c98f5f' stroke='#2a1e16' stroke-width='2'/>" +
+      "<circle cx='33' cy='56' r='5.5' fill='#dda275' stroke='#2a1e16' stroke-width='2'/>" +
+      "<circle cx='87' cy='56' r='5.5' fill='#dda275' stroke='#2a1e16' stroke-width='2'/>" +
+      "<ellipse cx='60' cy='52' rx='27' ry='30' fill='#e2a878' stroke='#2a1e16' stroke-width='2.5'/>" +
+      "<path d='M33 48 C33 24 47 18 60 18 C73 18 87 24 87 48 C87 40 80 33 60 33 C40 33 33 40 33 48 Z' fill='#1d1713' stroke='#120d0a' stroke-width='2'/>" +
+      "<path d='M34 54 C34 82 46 93 60 93 C74 93 86 82 86 54 C86 72 80 78 74 78 C70 78 66 74 60 74 C54 74 50 78 46 78 C40 78 34 72 34 54 Z' fill='#241d18' stroke='#120d0a' stroke-width='2'/>" +
+      "<path d='M47 62 C52 58 68 58 73 62 C68 66 52 66 47 62 Z' fill='#241d18'/>" +
+      "<path d='M47 65 Q60 80 73 65 Q60 72 47 65 Z' fill='#ffffff' stroke='#3a1f16' stroke-width='1.8'/>" +
+      "<ellipse cx='49' cy='49' rx='4.6' ry='5.2' fill='#241a12'/>" +
+      "<ellipse cx='71' cy='49' rx='4.6' ry='5.2' fill='#241a12'/>" +
+      "<circle cx='50.6' cy='47.4' r='1.5' fill='#fff'/>" +
+      "<circle cx='72.6' cy='47.4' r='1.5' fill='#fff'/>" +
+      "<path d='M42 41 Q49 37 56 41' stroke='#1d1713' stroke-width='2.6' fill='none' stroke-linecap='round'/>" +
+      "<path d='M64 41 Q71 37 78 41' stroke='#1d1713' stroke-width='2.6' fill='none' stroke-linecap='round'/>" +
+      "<path d='M60 52 q-3 7 1 9' stroke='#b87a4f' stroke-width='2' fill='none' stroke-linecap='round'/>" +
+      "</g></svg>";
+  }
+
   function artSvg(id) {
+    if (id === "boody") return heroSvg(26);
     var a = ART[id] || { color: "#9db0bf", shape: "dot" };
     if (a.shape === "square") return "<svg viewBox='0 0 24 24'><rect x='4' y='4' width='16' height='16' rx='4' fill='" + a.color + "'/></svg>";
     if (a.shape === "triangle") return "<svg viewBox='0 0 24 24'><path d='M12 4l8 16H4z' fill='" + a.color + "'/></svg>";
@@ -300,7 +331,60 @@
     ctx.fillRect(x, y + h + 2, w * frac, 2);
   }
 
+  function drawHero(u, now) {
+    var bob = Math.sin((now / 240) + u.id) * 0.5;
+    var lunge = (now - (u.attackT || -9) * 1000) < 130 ? 1.1 : 0;
+    var x = u.x, y = u.y + bob + lunge * (u.facing || 1) * -0.7;
+    var flash = (now - (u.hitT || -9) * 1000) < 110;
+    var r = 4.2;
+    /* body */
+    ctx.fillStyle = flash ? "#ffffff" : "#26313f";
+    ctx.beginPath();
+    ctx.moveTo(x - r, y + r * 1.5);
+    ctx.lineTo(x - r * 0.8, y + r * 0.1);
+    ctx.lineTo(x + r * 0.8, y + r * 0.1);
+    ctx.lineTo(x + r, y + r * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    /* head */
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.5, r * 0.78, 0, Math.PI * 2);
+    ctx.fillStyle = flash ? "#ffffff" : "#e2a878";
+    ctx.fill();
+    /* hair */
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.62, r * 0.8, Math.PI, 0);
+    ctx.fillStyle = "#1d1713";
+    ctx.fill();
+    /* beard */
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.36, r * 0.62, 0.15, Math.PI - 0.15);
+    ctx.fillStyle = "#241d18";
+    ctx.fill();
+    /* smile */
+    ctx.strokeStyle = "#f4f7f9";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.42, r * 0.34, 0.5, Math.PI - 0.5);
+    ctx.stroke();
+    if (u.side === 2) {
+      ctx.strokeStyle = "rgba(240,160,75,0.9)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (u.hp < u.maxHp) {
+      var frac = Math.max(0, u.hp / u.maxHp);
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(x - r, y - r * 2.1, r * 2, 1.4);
+      ctx.fillStyle = u.side === 1 ? "#7fe3cd" : "#f0a04b";
+      ctx.fillRect(x - r, y - r * 2.1, r * 2 * frac, 1.4);
+    }
+  }
+
   function drawUnit(u, now) {
+    if (u.card === "boody") { drawHero(u, now); return; }
     var a = ART[u.card] || { color: "#9db0bf", shape: "dot" };
     var r = u.card === "colossus" ? 5.4 : u.card === "bulwark" ? 4.6 : 3.4;
     var bob = Math.sin((now / 220) + u.id) * 0.5;

@@ -17,6 +17,7 @@
 
   /* Every card is original: name, cost, health, damage, attack speed, range, speed. */
   var CARDS = {
+    boody: { name: "Boody", cost: 5, hp: 3000, dmg: 200, cd: 1.4, range: 5, speed: 7, count: 1, kind: "ground", hero: true },
     bulwark: { name: "Bulwark", cost: 5, hp: 2600, dmg: 180, cd: 1.5, range: 5, speed: 8, count: 1, kind: "ground" },
     slinger: { name: "Slinger", cost: 3, hp: 620, dmg: 90, cd: 1.1, range: 24, speed: 9, count: 1, kind: "ranged" },
     trio: { name: "Trio", cost: 2, hp: 240, dmg: 60, cd: 0.8, range: 5, speed: 14, count: 3, kind: "ground" },
@@ -27,18 +28,19 @@
     colossus: { name: "Colossus", cost: 6, hp: 3800, dmg: 260, cd: 1.8, range: 6, speed: 6, count: 1, kind: "ground" }
   };
 
-  var DECK = ["bulwark", "slinger", "trio", "ram", "warden", "longbow", "sparks", "colossus"];
+  var DECK = ["boody", "bulwark", "slinger", "trio", "warden", "longbow", "sparks", "colossus"];
 
   /* How well each card answers each other card, for the opponent's policy. */
   var COUNTERS = {
-    bulwark: { trio: 2, sparks: 2, slinger: 1, longbow: 1, warden: 1, ram: 1, bulwark: 0, colossus: 0 },
-    slinger: { bulwark: 1, warden: 1, ram: 1, colossus: 1, trio: 1, sparks: 2, slinger: 1, longbow: 0 },
-    trio: { longbow: 2, slinger: 2, sparks: 2, warden: 1, bulwark: 0, ram: 1, trio: 1, colossus: 0 },
-    ram: { bulwark: 0, warden: 1, slinger: 1, longbow: 1, trio: 1, sparks: 1, colossus: 0, ram: 0 },
-    warden: { trio: 2, sparks: 2, slinger: 1, longbow: 1, ram: 1, warden: 1, bulwark: 0, colossus: 0 },
-    longbow: { bulwark: 1, warden: 1, colossus: 1, ram: 1, slinger: 1, longbow: 1, trio: 0, sparks: 0 },
-    sparks: { bulwark: 0, warden: 1, ram: 1, colossus: 0, slinger: 1, longbow: 1, trio: 0, sparks: 1 },
-    colossus: { slinger: 1, longbow: 1, trio: 1, sparks: 1, warden: 1, ram: 1, bulwark: 1, colossus: 0 }
+    boody: { trio: 2, sparks: 2, slinger: 1, longbow: 1, warden: 1, ram: 1, bulwark: 1, colossus: 0, boody: 0 },
+    bulwark: { trio: 2, sparks: 2, slinger: 1, longbow: 1, warden: 1, ram: 1, bulwark: 0, colossus: 0, boody: 0 },
+    slinger: { bulwark: 1, warden: 1, ram: 1, colossus: 1, trio: 1, sparks: 2, slinger: 1, longbow: 0, boody: 1 },
+    trio: { longbow: 2, slinger: 2, sparks: 2, warden: 1, bulwark: 0, ram: 1, trio: 1, colossus: 0, boody: 1 },
+    ram: { bulwark: 0, warden: 1, slinger: 1, longbow: 1, trio: 1, sparks: 1, colossus: 0, ram: 0, boody: 0 },
+    warden: { trio: 2, sparks: 2, slinger: 1, longbow: 1, ram: 1, warden: 1, bulwark: 0, colossus: 0, boody: 0 },
+    longbow: { bulwark: 1, warden: 1, colossus: 1, ram: 1, slinger: 1, longbow: 1, trio: 0, sparks: 0, boody: 1 },
+    sparks: { bulwark: 0, warden: 1, ram: 1, colossus: 0, slinger: 1, longbow: 1, trio: 0, sparks: 1, boody: 0 },
+    colossus: { slinger: 1, longbow: 1, trio: 1, sparks: 1, warden: 1, ram: 1, bulwark: 1, colossus: 0, boody: 1 }
   };
 
   function createMatch(options) {
