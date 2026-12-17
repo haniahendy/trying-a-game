@@ -154,7 +154,7 @@
   }
 
   function artSvg(id) {
-    if (id === "boody") return heroSvg(26);
+    if (id === "boody") return heroSvg(24);
     var a = ART[id] || { color: "#9db0bf", shape: "dot" };
     if (a.shape === "square") return "<svg viewBox='0 0 24 24'><rect x='4' y='4' width='16' height='16' rx='4' fill='" + a.color + "'/></svg>";
     if (a.shape === "triangle") return "<svg viewBox='0 0 24 24'><path d='M12 4l8 16H4z' fill='" + a.color + "'/></svg>";
@@ -243,219 +243,354 @@
   }
 
   /* ---------- drawing ---------- */
-  function drawArena() {
-    var g = ctx.createLinearGradient(0, 0, 0, E.H);
-    g.addColorStop(0, "#16352f");
-    g.addColorStop(0.5, "#1a4038");
-    g.addColorStop(1, "#16352f");
-    ctx.fillStyle = g;
+  function shadow(x, y, rx, ry, alpha) {
+    ctx.fillStyle = "rgba(0,0,0," + (alpha || 0.28) + ")";
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawArena(now) {
+    /* grass with a mown checker, the way an arena floor reads at a glance */
+    ctx.fillStyle = "#2f6b47";
     ctx.fillRect(0, 0, E.W, E.H);
+    var tile = 11;
+    for (var ty = 0; ty < E.H; ty += tile) {
+      for (var tx = 0; tx < E.W; tx += tile) {
+        if (((tx / tile) + (ty / tile)) % 2 === 0) {
+          ctx.fillStyle = "rgba(255,255,255,0.028)";
+          ctx.fillRect(tx, ty, tile, tile);
+        }
+      }
+    }
+    /* worn dirt paths from each spawn to each bridge */
+    ctx.fillStyle = "rgba(120,96,58,0.22)";
+    E.BRIDGES.forEach(function (bx) {
+      ctx.fillRect(bx - 9, E.RIVER_BOTTOM, 18, E.H - E.RIVER_BOTTOM - 6);
+      ctx.fillRect(bx - 9, 6, 18, E.RIVER_TOP - 6);
+    });
 
-    /* lane texture */
-    ctx.fillStyle = "rgba(255,255,255,0.03)";
-    ctx.fillRect(6, 0, 2, E.H);
-    ctx.fillRect(92, 0, 2, E.H);
+    /* arena border */
+    ctx.fillStyle = "#20303a";
+    ctx.fillRect(0, 0, E.W, 4);
+    ctx.fillRect(0, E.H - 4, E.W, 4);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(0, 4, E.W, 1);
+    ctx.fillRect(0, E.H - 5, E.W, 1);
 
-    /* river */
+    /* river with a moving shimmer */
     var rg = ctx.createLinearGradient(0, E.RIVER_TOP, 0, E.RIVER_BOTTOM);
-    rg.addColorStop(0, "#1f5f8a");
-    rg.addColorStop(0.5, "#2b7fb0");
-    rg.addColorStop(1, "#1f5f8a");
+    rg.addColorStop(0, "#155a86");
+    rg.addColorStop(0.45, "#2f8fc4");
+    rg.addColorStop(1, "#124b72");
     ctx.fillStyle = rg;
     ctx.fillRect(0, E.RIVER_TOP, E.W, E.RIVER_BOTTOM - E.RIVER_TOP);
-    ctx.fillStyle = "rgba(255,255,255,0.14)";
-    for (var i = 0; i < 7; i++) {
-      ctx.fillRect(8 + i * 13, E.RIVER_TOP + 4 + (i % 2) * 3, 8, 1);
+    ctx.fillStyle = "rgba(255,255,255,0.20)";
+    for (var i = 0; i < 9; i++) {
+      var off = Math.sin((now / 900) + i) * 4;
+      ctx.fillRect(6 + i * 11 + off, E.RIVER_TOP + 3 + (i % 3) * 3, 7, 0.9);
     }
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.fillRect(0, E.RIVER_TOP - 1.5, E.W, 1.5);
+    ctx.fillRect(0, E.RIVER_BOTTOM, E.W, 1.5);
 
     /* bridges */
     E.BRIDGES.forEach(function (bx) {
-      ctx.fillStyle = "#8a6a44";
-      ctx.fillRect(bx - 7, E.RIVER_TOP - 2, 14, E.RIVER_BOTTOM - E.RIVER_TOP + 4);
-      ctx.fillStyle = "rgba(255,255,255,0.18)";
-      ctx.fillRect(bx - 7, E.RIVER_TOP - 2, 14, 1.5);
-      ctx.fillRect(bx - 7, E.RIVER_BOTTOM + 0.5, 14, 1.5);
-      ctx.strokeStyle = "rgba(0,0,0,0.25)";
-      ctx.lineWidth = 0.6;
-      for (var k = 1; k < 5; k++) {
-        ctx.beginPath();
-        ctx.moveTo(bx - 7, E.RIVER_TOP - 2 + k * 3);
-        ctx.lineTo(bx + 7, E.RIVER_TOP - 2 + k * 3);
-        ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,0.3)";
+      ctx.fillRect(bx - 8.5, E.RIVER_TOP - 1, 17, E.RIVER_BOTTOM - E.RIVER_TOP + 3);
+      ctx.fillStyle = "#8a5f33";
+      ctx.fillRect(bx - 8, E.RIVER_TOP - 2, 16, E.RIVER_BOTTOM - E.RIVER_TOP + 4);
+      ctx.fillStyle = "#a5763f";
+      for (var k = 0; k < 8; k++) {
+        ctx.fillRect(bx - 7.4, E.RIVER_TOP - 1.4 + k * 1.8, 14.8, 1.3);
       }
+      /* rails */
+      ctx.fillStyle = "#6b4623";
+      ctx.fillRect(bx - 8.6, E.RIVER_TOP - 2, 1.4, E.RIVER_BOTTOM - E.RIVER_TOP + 4);
+      ctx.fillRect(bx + 7.2, E.RIVER_TOP - 2, 1.4, E.RIVER_BOTTOM - E.RIVER_TOP + 4);
+    });
+
+    /* a few bushes for depth */
+    ctx.fillStyle = "rgba(24,64,44,0.85)";
+    [[10, 30], [90, 34], [12, 140], [88, 144], [50, 100]].forEach(function (b) {
+      ctx.beginPath();
+      ctx.ellipse(b[0], b[1], 6, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
     });
   }
 
-  function drawTower(t, now) {
-    var base = t.side === 1 ? "#2e9e86" : "#c9762a";
-    var dark = t.side === 1 ? "#1b5f52" : "#8a4f1c";
-    var w = t.kind === "king" ? 20 : 14, h = t.kind === "king" ? 18 : 14;
-    var x = t.x - w / 2, y = t.y - h / 2;
-    var shake = t.hp < t.max ? Math.sin(now / 90) * 0.4 : 0;
-
-    if (!t.alive) {
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.fillRect(x, y + h * 0.55, w, h * 0.45);
-      return;
+  function stoneBlocks(x, y, w, h, rows, cols, base) {
+    var bw = w / cols, bh = h / rows;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var shade = ((r + c) % 2 === 0) ? 1 : 0.93;
+        ctx.fillStyle = base;
+        ctx.globalAlpha = shade;
+        ctx.fillRect(x + c * bw + 0.4, y + r * bh + 0.4, bw - 0.8, bh - 0.8);
+        ctx.globalAlpha = 1;
+      }
     }
-    ctx.save();
-    ctx.translate(shake, 0);
-    ctx.fillStyle = dark;
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = base;
-    ctx.fillRect(x, y, w, h * 0.72);
-    /* battlements */
-    ctx.fillStyle = dark;
-    for (var i = 0; i < 3; i++) ctx.fillRect(x + i * (w / 3), y - 2, w / 5, 3);
-    /* flag */
-    ctx.strokeStyle = "#d9e4ec";
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(t.x, y - 2);
-    ctx.lineTo(t.x, y - 9);
-    ctx.stroke();
-    ctx.fillStyle = t.side === 1 ? "#3ec9b0" : "#f0a04b";
-    ctx.beginPath();
-    ctx.moveTo(t.x, y - 9);
-    ctx.lineTo(t.x + 5, y - 7.2);
-    ctx.lineTo(t.x, y - 5.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    /* health */
-    var frac = Math.max(0, t.hp / t.max);
-    ctx.fillStyle = "rgba(0,0,0,0.5)";
-    ctx.fillRect(x, y + h + 2, w, 2);
-    ctx.fillStyle = t.side === 1 ? "#3ec9b0" : "#f0a04b";
-    ctx.fillRect(x, y + h + 2, w * frac, 2);
   }
 
-  function drawHero(u, now) {
-    var bob = Math.sin((now / 240) + u.id) * 0.5;
-    var lunge = (now - (u.attackT || -9) * 1000) < 130 ? 1.1 : 0;
-    var x = u.x, y = u.y + bob + lunge * (u.facing || 1) * -0.7;
-    var flash = (now - (u.hitT || -9) * 1000) < 110;
-    var r = 4.2;
-    /* body */
-    ctx.fillStyle = flash ? "#ffffff" : "#26313f";
-    ctx.beginPath();
-    ctx.moveTo(x - r, y + r * 1.5);
-    ctx.lineTo(x - r * 0.8, y + r * 0.1);
-    ctx.lineTo(x + r * 0.8, y + r * 0.1);
-    ctx.lineTo(x + r, y + r * 1.5);
-    ctx.closePath();
-    ctx.fill();
-    /* head */
-    ctx.beginPath();
-    ctx.arc(x, y - r * 0.5, r * 0.78, 0, Math.PI * 2);
-    ctx.fillStyle = flash ? "#ffffff" : "#e2a878";
-    ctx.fill();
-    /* hair */
-    ctx.beginPath();
-    ctx.arc(x, y - r * 0.62, r * 0.8, Math.PI, 0);
-    ctx.fillStyle = "#1d1713";
-    ctx.fill();
-    /* beard */
-    ctx.beginPath();
-    ctx.arc(x, y - r * 0.36, r * 0.62, 0.15, Math.PI - 0.15);
-    ctx.fillStyle = "#241d18";
-    ctx.fill();
-    /* smile */
-    ctx.strokeStyle = "#f4f7f9";
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.arc(x, y - r * 0.42, r * 0.34, 0.5, Math.PI - 0.5);
-    ctx.stroke();
-    if (u.side === 2) {
-      ctx.strokeStyle = "rgba(240,160,75,0.9)";
-      ctx.lineWidth = 0.7;
+  function drawTower(t, now) {
+    var mine = t.side === 1;
+    var body = mine ? "#3fa98f" : "#d08334";
+    var stone = mine ? "#7fb3a6" : "#c9a072";
+    var w = t.kind === "king" ? 22 : 15;
+    var h = t.kind === "king" ? 20 : 15;
+    var x = t.x - w / 2, y = t.y - h / 2;
+    var shake = t.hp < t.max ? Math.sin(now / 70) * 0.5 : 0;
+    var frac = Math.max(0, t.hp / t.max);
+
+    shadow(t.x, t.y + h / 2 + 1.5, w * 0.62, 3.2, 0.32);
+
+    if (!t.alive) {
+      ctx.fillStyle = "#4a4a44";
+      ctx.fillRect(x + 1, y + h * 0.55, w - 2, h * 0.4);
+      ctx.fillStyle = "#3a3a35";
+      ctx.fillRect(x + 3, y + h * 0.75, w * 0.4, h * 0.25);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.beginPath();
-      ctx.arc(x, y, r * 1.6, 0, Math.PI * 2);
+      ctx.ellipse(t.x, t.y + h * 0.7, w * 0.7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(shake, 0);
+
+    /* stone base */
+    stoneBlocks(x, y, w, h, t.kind === "king" ? 5 : 4, 4, stone);
+    /* team colour band */
+    ctx.fillStyle = body;
+    ctx.fillRect(x + 1, y + h * 0.42, w - 2, h * 0.22);
+    /* battlement */
+    ctx.fillStyle = stone;
+    for (var i = 0; i < 4; i++) {
+      ctx.fillRect(x + i * (w / 4), y - 2.4, w / 6, 2.6);
+    }
+    /* door / window */
+    ctx.fillStyle = "rgba(15,26,34,0.75)";
+    if (t.kind === "king") {
+      ctx.beginPath();
+      ctx.moveTo(t.x - 3.2, y + h);
+      ctx.lineTo(t.x - 3.2, y + h * 0.5);
+      ctx.arc(t.x, y + h * 0.5, 3.2, Math.PI, 0);
+      ctx.lineTo(t.x + 3.2, y + h);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillRect(t.x - 2.2, y + h * 0.18, 4.4, 4.4);
+    }
+
+    /* cannon for a princess tower, crown for the king */
+    if (t.kind === "princess") {
+      var target = null, bestD = 1e9;
+      for (var q = 0; q < state.units.length; q++) {
+        var u = state.units[q];
+        if (u.side === t.side) continue;
+        var d = E.distance(t, u);
+        if (d < bestD) { bestD = d; target = u; }
+      }
+      var ang = target ? Math.atan2(target.y - t.y, target.x - t.x) : (mine ? -Math.PI / 2 : Math.PI / 2);
+      ctx.save();
+      ctx.translate(t.x, y - 0.5);
+      ctx.rotate(ang);
+      ctx.fillStyle = "#2b3742";
+      ctx.fillRect(0, -1.6, 8, 3.2);
+      ctx.fillStyle = "#46545f";
+      ctx.fillRect(0, -1.6, 8, 1.4);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = "#f2c46a";
+      ctx.beginPath();
+      ctx.moveTo(t.x - 5, y - 4);
+      ctx.lineTo(t.x - 2.5, y - 7.5);
+      ctx.lineTo(t.x, y - 4.5);
+      ctx.lineTo(t.x + 2.5, y - 7.5);
+      ctx.lineTo(t.x + 5, y - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#8a5f1c";
+      ctx.lineWidth = 0.6;
       ctx.stroke();
     }
+
+    /* damage cracks */
+    if (frac < 0.66) {
+      ctx.strokeStyle = "rgba(20,20,20,0.45)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.25, y + h * 0.2);
+      ctx.lineTo(x + w * 0.45, y + h * 0.55);
+      ctx.lineTo(x + w * 0.3, y + h * 0.8);
+      ctx.stroke();
+    }
+    if (frac < 0.33) {
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.7, y + h * 0.15);
+      ctx.lineTo(x + w * 0.55, y + h * 0.5);
+      ctx.lineTo(x + w * 0.75, y + h * 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    /* health bar above the tower */
+    var bw = w + 2;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x - 1, y - 5.5, bw, 2.4);
+    ctx.fillStyle = mine ? "#5fe0c3" : "#f7a94b";
+    ctx.fillRect(x - 1, y - 5.5, bw * frac, 2.4);
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    ctx.lineWidth = 0.4;
+    ctx.strokeRect(x - 1, y - 5.5, bw, 2.4);
+  }
+
+  var LOOK = {
+    boody:    { skin: "#e2a878", shirt: "#26313f", accent: "#c9d2da", size: 4.6, weapon: "fist" },
+    bulwark:  { skin: "#cf9b6a", shirt: "#5f7fa8", accent: "#a8c0dd", size: 4.4, weapon: "shield" },
+    warden:   { skin: "#d6a273", shirt: "#8a97a6", accent: "#cfd8e0", size: 3.8, weapon: "sword" },
+    slinger:  { skin: "#d8a87c", shirt: "#9a6fbf", accent: "#d9c2ee", size: 3.4, weapon: "bow" },
+    longbow:  { skin: "#e0b184", shirt: "#b0617f", accent: "#e9bfd0", size: 3.6, weapon: "bow" },
+    trio:     { skin: "#8fc98a", shirt: "#3f7d4a", accent: "#bfe3b5", size: 2.7, weapon: "club" },
+    sparks:   { skin: "#f0d97a", shirt: "#f2b64d", accent: "#fff0b8", size: 2.3, weapon: "orb" },
+    colossus: { skin: "#b58fd6", shirt: "#5c4a86", accent: "#d6c6f0", size: 5.2, weapon: "club" },
+    ram:      { skin: "#c9a072", shirt: "#8a5f33", accent: "#e0c39a", size: 4.2, weapon: "ram" }
+  };
+
+  function drawFighter(u, now) {
+    var look = LOOK[u.card] || LOOK.warden;
+    var r = look.size;
+    var walking = (now - (u.attackT || -9) * 1000) > 160;
+    var phase = (now / 150) + u.id * 1.7;
+    var bob = walking ? Math.sin(phase) * 0.5 : 0;
+    var lunge = (now - (u.attackT || -9) * 1000) < 130 ? 1.1 : 0;
+    var x = u.x;
+    var y = u.y + bob - lunge * 0.8;
+    var flash = (now - (u.hitT || -9) * 1000) < 110;
+    var facing = u.facing || -1;
+    var mine = u.side === 1;
+
+    shadow(u.x, u.y + r * 1.35, r * 0.85, r * 0.3, 0.3);
+
+    /* legs */
+    var legSwing = walking ? Math.sin(phase) * r * 0.35 : 0;
+    ctx.strokeStyle = "#243039";
+    ctx.lineWidth = Math.max(0.9, r * 0.32);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.28, y + r * 0.55);
+    ctx.lineTo(x - r * 0.28 + legSwing, y + r * 1.25);
+    ctx.moveTo(x + r * 0.28, y + r * 0.55);
+    ctx.lineTo(x + r * 0.28 - legSwing, y + r * 1.25);
+    ctx.stroke();
+
+    /* body */
+    ctx.fillStyle = flash ? "#ffffff" : look.shirt;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x - r * 0.62, y - r * 0.15, r * 1.24, r * 0.95, r * 0.3)
+                  : ctx.rect(x - r * 0.62, y - r * 0.15, r * 1.24, r * 0.95);
+    ctx.fill();
+
+    /* team trim */
+    ctx.fillStyle = mine ? "rgba(120,255,225,0.85)" : "rgba(255,190,120,0.9)";
+    ctx.fillRect(x - r * 0.62, y + r * 0.55, r * 1.24, r * 0.16);
+
+    /* arms */
+    var armSwing = walking ? Math.sin(phase + Math.PI) * r * 0.3 : 0;
+    ctx.strokeStyle = look.skin;
+    ctx.lineWidth = Math.max(0.8, r * 0.26);
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.55, y + r * 0.1);
+    ctx.lineTo(x - r * 0.75, y + r * 0.62 + armSwing);
+    ctx.moveTo(x + r * 0.55, y + r * 0.1);
+    ctx.lineTo(x + r * 0.75 + (lunge ? facing * r * 0.5 : 0), y + r * 0.62 - armSwing);
+    ctx.stroke();
+
+    /* head */
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.55, r * 0.52, 0, Math.PI * 2);
+    ctx.fillStyle = flash ? "#ffffff" : look.skin;
+    ctx.fill();
+
+    /* hair or hood */
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.62, r * 0.53, Math.PI, 0);
+    ctx.fillStyle = u.card === "boody" ? "#1d1713" : "#2b2b2b";
+    ctx.fill();
+
+    if (u.card === "boody") {
+      /* beard and a smile, the same face as the card */
+      ctx.beginPath();
+      ctx.arc(x, y - r * 0.42, r * 0.42, 0.12, Math.PI - 0.12);
+      ctx.fillStyle = "#241d18";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.arc(x, y - r * 0.46, r * 0.22, 0.5, Math.PI - 0.5);
+      ctx.stroke();
+    }
+
+    /* weapon */
+    ctx.strokeStyle = look.accent;
+    ctx.lineWidth = Math.max(0.7, r * 0.2);
+    if (look.weapon === "sword") {
+      ctx.beginPath();
+      ctx.moveTo(x + facing * r * 0.8, y + r * 0.55);
+      ctx.lineTo(x + facing * r * 1.5, y - r * 0.5);
+      ctx.stroke();
+    } else if (look.weapon === "bow") {
+      ctx.beginPath();
+      ctx.arc(x + facing * r * 0.9, y + r * 0.2, r * 0.55, -1.1, 1.1);
+      ctx.stroke();
+    } else if (look.weapon === "club") {
+      ctx.beginPath();
+      ctx.moveTo(x + facing * r * 0.75, y + r * 0.5);
+      ctx.lineTo(x + facing * r * 1.35, y - r * 0.2);
+      ctx.stroke();
+    } else if (look.weapon === "shield") {
+      ctx.beginPath();
+      ctx.ellipse(x + facing * r * 0.85, y + r * 0.25, r * 0.36, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = look.accent;
+      ctx.fill();
+    } else if (look.weapon === "orb") {
+      ctx.beginPath();
+      ctx.arc(x, y - r * 1.25, r * 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff2b8";
+      ctx.fill();
+    }
+
+    /* health bar */
     if (u.hp < u.maxHp) {
       var frac = Math.max(0, u.hp / u.maxHp);
       ctx.fillStyle = "rgba(0,0,0,0.55)";
-      ctx.fillRect(x - r, y - r * 2.1, r * 2, 1.4);
-      ctx.fillStyle = u.side === 1 ? "#7fe3cd" : "#f0a04b";
-      ctx.fillRect(x - r, y - r * 2.1, r * 2 * frac, 1.4);
+      ctx.fillRect(x - r * 0.7, y - r * 1.5, r * 1.4, 1.5);
+      ctx.fillStyle = mine ? "#7fe3cd" : "#f0a04b";
+      ctx.fillRect(x - r * 0.7, y - r * 1.5, r * 1.4 * frac, 1.5);
     }
   }
 
   function drawUnit(u, now) {
-    if (u.card === "boody") { drawHero(u, now); return; }
-    var a = ART[u.card] || { color: "#9db0bf", shape: "dot" };
-    var r = u.card === "colossus" ? 5.4 : u.card === "bulwark" ? 4.6 : 3.4;
-    var bob = Math.sin((now / 220) + u.id) * 0.5;
-    var lunge = (now - (u.attackT || -9) * 1000) < 120 ? 1.2 : 0;
-    var x = u.x, y = u.y + bob + lunge * (u.facing || 1) * -0.6;
-    var flash = (now - (u.hitT || -9) * 1000) < 110;
-
-    ctx.save();
-    if (a.shape === "square") {
-      ctx.fillStyle = flash ? "#ffffff" : a.color;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    } else if (a.shape === "triangle") {
-      ctx.fillStyle = flash ? "#ffffff" : a.color;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r * 1.2);
-      ctx.lineTo(x + r, y + r);
-      ctx.lineTo(x - r, y + r);
-      ctx.closePath();
-      ctx.fill();
-    } else if (a.shape === "diamond") {
-      ctx.fillStyle = flash ? "#ffffff" : a.color;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r * 1.3);
-      ctx.lineTo(x + r, y);
-      ctx.lineTo(x, y + r * 1.3);
-      ctx.lineTo(x - r, y);
-      ctx.closePath();
-      ctx.fill();
-    } else if (a.shape === "shield") {
-      ctx.fillStyle = flash ? "#ffffff" : a.color;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r);
-      ctx.lineTo(x + r, y - r * 0.4);
-      ctx.lineTo(x + r * 0.7, y + r);
-      ctx.lineTo(x - r * 0.7, y + r);
-      ctx.lineTo(x - r, y - r * 0.4);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillStyle = flash ? "#ffffff" : a.color;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (u.side === 2) {
-      ctx.strokeStyle = "rgba(240,160,75,0.9)";
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.arc(x, y, r + 1.2, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    if (u.hp < u.maxHp) {
-      var frac = Math.max(0, u.hp / u.maxHp);
-      ctx.fillStyle = "rgba(0,0,0,0.55)";
-      ctx.fillRect(x - r, y - r - 2.6, r * 2, 1.4);
-      ctx.fillStyle = u.side === 1 ? "#7fe3cd" : "#f0a04b";
-      ctx.fillRect(x - r, y - r - 2.6, r * 2 * frac, 1.4);
-    }
+    drawFighter(u, now);
   }
 
   function draw(now) {
-    drawArena();
+    drawArena(now);
     state.towers.forEach(function (t) { drawTower(t, now); });
     state.units.forEach(function (u) { drawUnit(u, now); });
     state.projectiles.forEach(function (p) {
       var k = p.t / p.dur;
-      ctx.fillStyle = p.side === 1 ? "#9ef2e0" : "#ffd39b";
+      var px = p.x + (p.tx - p.x) * k, py = p.y + (p.ty - p.y) * k;
+      ctx.strokeStyle = p.side === 1 ? "rgba(158,242,224,0.55)" : "rgba(255,211,155,0.55)";
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.arc(p.x + (p.tx - p.x) * k, p.y + (p.ty - p.y) * k, 1.1, 0, Math.PI * 2);
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - (p.tx - p.x) * 0.06, py - (p.ty - p.y) * 0.06);
+      ctx.stroke();
+      ctx.fillStyle = p.side === 1 ? "#d8fff5" : "#ffe3bd";
+      ctx.beginPath();
+      ctx.arc(px, py, 1.2, 0, Math.PI * 2);
       ctx.fill();
     });
     floaters.forEach(function (f) {
@@ -474,16 +609,16 @@
       var pt = screenToWorld(drag.x, drag.y);
       if (pt) {
         var ok = E.canDeployAt(state, 1, pt.x, pt.y);
-        ctx.fillStyle = ok ? "rgba(62,201,176,0.25)" : "rgba(240,90,90,0.2)";
+        ctx.fillStyle = ok ? "rgba(62,201,176,0.22)" : "rgba(240,90,90,0.18)";
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = ok ? "#3ec9b0" : "#f05a5a";
-        ctx.lineWidth = 0.8;
+        ctx.lineWidth = 0.9;
         ctx.stroke();
       }
     } else if (selected >= 0) {
-      ctx.fillStyle = "rgba(62,201,176,0.06)";
+      ctx.fillStyle = "rgba(62,201,176,0.07)";
       ctx.fillRect(0, E.RIVER_BOTTOM, E.W, E.H - E.RIVER_BOTTOM);
     }
   }
@@ -577,7 +712,21 @@
   window.addEventListener("resize", layout);
   paintProfile();
   layout();
+  /* A demo board, used for screenshots and for checking the art without playing. */
+  function demoBoard() {
+    if (new URLSearchParams(location.search).get("demo") !== "1") return;
+    state.elixir[0] = 10; state.elixir[1] = 10;
+    E.deploy(state, 1, "boody", 26, 108);
+    E.deploy(state, 1, "slinger", 40, 120);
+    E.deploy(state, 1, "trio", 70, 118);
+    E.deploy(state, 2, "colossus", 74, 60);
+    E.deploy(state, 2, "warden", 26, 66);
+    E.deploy(state, 2, "sparks", 60, 52);
+    state.units.forEach(function (u, i) { u.hp = u.maxHp * (0.55 + (i % 4) * 0.1); });
+  }
+
   startMatch();
+  demoBoard();
   requestAnimationFrame(frame);
 
 })();
